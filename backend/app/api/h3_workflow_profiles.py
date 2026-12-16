@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
-from ..core.comfy.client import ComfyClient
+from ..core.comfy.client import ComfyClient, ComfyError, use_direct_transport
 from ..core.jobs import create_job, start_pipeline_job
 from ..core.library.images import resolve_asset_image
 from ..core.library.store import asset_dir, load_asset
@@ -438,18 +438,15 @@ async def validate_h3_import(import_id: str) -> dict[str, Any] | JSONResponse:
     except ProfileStorageError as exc:
         return _store_error(exc)
 
-    client = ComfyMcpClient()
     try:
-        comfy_payload = await client.validate_workflow(filled)
-    except ComfyMcpError as exc:
+        comfy_payload = await _validate_on_comfy(filled)
+    except (ComfyMcpError, ComfyError) as exc:
         return _error(
             422,
             "dependency_validation_failed",
             str(exc),
             {"import_id": import_id},
         )
-    finally:
-        await client.aclose()
 
     try:
         record = store.record_validation_success(
@@ -689,3 +686,14 @@ def select_h3_profile(body: SelectProfileRequest) -> dict[str, Any] | JSONRespon
 
 
 __all__ = ["router"]
+
+
+async def _validate_on_comfy(graph: dict[str, Any]) -> dict[str, Any]:
+    """Validate a filled graph on the configured ComfyUI without queueing it."""
+    if use_direct_transport():
+        return await ComfyClient().validate_workflow(graph)
+    client = ComfyMcpClient()
+    try:
+        return await client.validate_workflow(graph)
+    finally:
+        await client.aclose()

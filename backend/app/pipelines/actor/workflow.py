@@ -52,6 +52,8 @@ OUTPUT_LABELS = {
 
 # ComfyUI input folder placeholder (1×1). Presence routing: width > 1 ⇒ real upload.
 BLANK_IMAGE = "qwen_actor_asset_blank.ppm"
+# Binary PPM, 1×1 black pixel: the content of BLANK_IMAGE.
+BLANK_IMAGE_BYTES = b"P6\n1 1\n255\n\x00\x00\x00"
 
 # Baseline negative from working job 008126d9, minus "side view" (kills 3/4 panels)
 # and without footwear bans — shoes vs bare feet come from user description / master text.

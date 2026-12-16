@@ -836,6 +836,9 @@ API: `/api/actors/*` · `GET /api/pipelines`
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `DS_COMFY_BASE_URL` | `http://127.0.0.1:8188` | ComfyUI |
+| `DS_COMFY_PASSWORD` | empty | HTTP Basic password for a protected ComfyUI (e.g. a RunPod pod's `COMFYUI_PASSWORD`); enables the direct transport |
+| `DS_COMFY_USERNAME` | `comfy` | HTTP Basic username sent with `DS_COMFY_PASSWORD` |
+| `DS_COMFY_TRANSPORT` | `auto` | `mcp` (comfy-mcp, loopback only), `direct` (ComfyUI HTTP API), or `auto`: direct when a password is set or the URL is https/non-loopback |
 | `DS_QWEN_IMAGE_21_COMFY_BASE_URL` | `DS_COMFY_BASE_URL` | Optional separate ComfyUI instance with Qwen Image 2.1 nodes and models for Layout generation; leave empty to use the H3 instance |
 | `DS_VIDEO_CONTEXT_ENABLED` | `false` | Enable experimental local H3 shot continuation; restart after changing |
 | `DS_DIRECTOR_AGENT_RUNTIME` | `harness` | Default Director loop for source and portable launches; `legacy` requires an explicit compatibility setting |

@@ -45,6 +45,10 @@ class ComfyMcpExecutionAdapter:
             await runtime.prepare(job)
             job.status = JobStatus.uploading
             store.save_job(job)
+            static = getattr(pipeline, "static_inputs", None)
+            static_files = static(job) if callable(static) else {}
+            if static_files:
+                await client.upload_static_inputs(static_files)
             uploaded = await client.upload_inputs(job.id, inputs)
             if cancel_event.is_set():
                 raise asyncio.CancelledError

@@ -110,6 +110,10 @@ class ActorPipeline(Pipeline):
     ) -> dict[str, ComfyImageRef]:
         return workflow.map_history_outputs(history)
 
+    def static_inputs(self, job: JobRecord) -> dict[str, bytes]:
+        # Unused actor/wardrobe slots load this 1×1 placeholder (text-only path).
+        return {workflow.BLANK_IMAGE: workflow.BLANK_IMAGE_BYTES}
+
     def library_input_keys(self) -> list[str]:
         return ["actor", "wardrobe"]
 

@@ -76,7 +76,8 @@ async def list_native_sources(limit: int = Query(default=20, ge=1, le=100), proj
     unavailable = []
     checked = 0
     jobs = list_jobs(None, pipeline_id='h3_ref2va', project_id=project_id)
-    async with httpx.AsyncClient(trust_env=False, timeout=5) as client:
+    from ..core.comfy import comfy_auth
+    async with httpx.AsyncClient(trust_env=False, timeout=5, auth=comfy_auth()) as client:
         for job in jobs:
             cache = (job.params or {}).get('native_latent_context')
             if not isinstance(cache, dict) or cache.get('verified') is not True:

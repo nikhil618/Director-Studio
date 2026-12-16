@@ -350,6 +350,20 @@ class ComfyMcpClient:
             result[key] = stored_name
         return result
 
+    async def upload_static_inputs(self, files: dict[str, bytes]) -> None:
+        """Upload fixed-name support files, overwriting, and keep their names."""
+        with tempfile.TemporaryDirectory(prefix="director-studio-mcp-static-") as tmp:
+            paths = []
+            for name, data in files.items():
+                path = Path(tmp) / Path(name).name
+                path.write_bytes(data)
+                paths.append(str(path))
+            payload = await self.call_tool("upload_file", {"paths": paths, "overwrite": True})
+        stored = [_stored_upload_name(item) for item in payload.get("uploads") or []]
+        expected = [Path(name).name for name in files]
+        if stored != expected:
+            raise ComfyMcpError(f"MCP stored support files as {stored}; expected {expected}")
+
     async def submit_workflow(self, graph: dict[str, Any]) -> str:
         with self._temporary_workflow(graph) as workflow_path:
             validation = await self._validate_workflow_path(graph, workflow_path)

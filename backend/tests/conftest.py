@@ -34,6 +34,15 @@ def isolate_default_runtime_data(tmp_path, monkeypatch):
         monkeypatch.setattr(settings, field, path)
 
 
+@pytest.fixture(autouse=True)
+def isolate_comfy_endpoint(monkeypatch):
+    """Tests must never reach a developer's real (remote, password-protected) ComfyUI."""
+    monkeypatch.setattr(settings, "comfy_base_url", "http://127.0.0.1:8188")
+    monkeypatch.setattr(settings, "qwen_image_21_comfy_base_url", "")
+    monkeypatch.setattr(settings, "comfy_password", None)
+    monkeypatch.setattr(settings, "comfy_transport", "auto")
+
+
 @pytest.fixture
 def enable_reference_review(monkeypatch):
     """Stub only external visual inference; keep capture, validation and storage real."""
