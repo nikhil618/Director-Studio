@@ -1065,6 +1065,7 @@ async def orchestrate_chat(
     on_progress: ProgressFn | None = None,
     user_images_b64: list[str] | None = None,
     user_image_captions: list[str] | None = None,
+    document_context: str = "",
     run_tools: Callable[..., Awaitable[tuple[list[str], set[str]]]],
 ) -> ChatResult:
     project = load_project(project_id)
@@ -1164,7 +1165,7 @@ async def orchestrate_chat(
         )
 
     # --- Fast path: short commands / pasted script ---
-    if intent != "llm":
+    if intent != "llm" and not document_context:
         reply, actions, image_ids = await _execute_intent(
             intent=intent,
             params=params,
@@ -1304,7 +1305,7 @@ async def orchestrate_chat(
         f"PROJECT_STATE:\n{context_blob}\n\n"
         + (f"RECENT_CHAT:\n" + "\n".join(hist_lines) + "\n\n" if hist_lines else "")
         + (f"VISION:\n{vision_note}\n\n" if vision_note else "")
-        + f"USER:\n{message}\n"
+        + f"USER:\n{message}{document_context}\n"
     )
     requested_minimum_duration_s = _requested_minimum_duration_s(message)
     from .turn_identity import current_user_message_id

@@ -677,7 +677,37 @@ code {
   line-height: 1;
 }
 
+.chat-md-btn {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.chat-attachment.chat-document {
+  width: auto;
+  max-width: 100%;
+  padding: 0.35rem 2rem 0.5rem 0.5rem;
+}
+
+.chat-doc-name {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-top: 0.45rem;
+}
+
+.model-requests details {
+  margin: 0.5rem 0 0 0.65rem;
+}
+
+.model-requests .chat-think-body {
+  max-height: min(45vh, 420px);
+  overflow-wrap: anywhere;
+  background: var(--bg-panel);
+  padding: 0.6rem;
+  border-radius: 6px;
+}
+
 .chat-composer textarea {
+  min-width: 0;
   flex: 1;
   resize: vertical;
   min-height: 72px;

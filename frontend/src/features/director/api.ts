@@ -139,6 +139,10 @@ export interface ChatMessage {
   id?: string;
   role: "user" | "assistant";
   content: string;
+  documents?: { name: string; text?: string }[];
+  has_requests?: boolean;
+  requestId?: string;
+  requestVersion?: number;
   images?: ChatImage[];
   created_at?: string;
   /** Model chain-of-thought (if any) */
@@ -209,6 +213,7 @@ export async function compactDirectorContext(projectId: string, signal?: AbortSi
 }
 
 export interface ChatStreamHandlers {
+  onRequestSaved?: (messageId: string) => void;
   onContextUsage?: (usage: ContextUsage) => void;
   onStatus?: (text: string) => void;
   onRuntime?: (text: string) => void;
@@ -264,23 +269,25 @@ export async function chatWithDirectorStream(
   message: string,
   history: { role: string; content: string }[] = [],
   handlers: ChatStreamHandlers = {},
-  images: File[] = [],
+  attachments: File[] = [],
   signal?: AbortSignal,
   promptRetry?: PromptRetryRequest,
   segmentSelection?: SegmentSelection,
 ): Promise<ChatResponse> {
-  if (promptRetry && images.length) throw new Error("Prompt retry cannot include new images");
+  if (promptRetry && attachments.length) throw new Error("Prompt retry cannot include new attachments");
   const serializedHistory = history.map((h) => ({ role: h.role, content: h.content }));
   let path = `/api/projects/${projectId}/chat/stream`;
   let body: BodyInit;
   let headers: HeadersInit;
-  if (images.length) {
+  if (attachments.length) {
     path += "/images";
     const form = new FormData();
     form.append("message", message);
     form.append("history", JSON.stringify(serializedHistory));
     if (segmentSelection) form.append("segment_selection", JSON.stringify(segmentSelection));
-    images.forEach((image) => form.append("images", image, image.name));
+    attachments.forEach((file) => {
+      form.append(/\.(md|markdown)$/i.test(file.name) ? "markdown" : "images", file, file.name);
+    });
     body = form;
     headers = { Accept: "text/event-stream" };
   } else {
@@ -288,7 +295,11 @@ export async function chatWithDirectorStream(
     headers = { "Content-Type": "application/json", Accept: "text/event-stream" };
   }
   const res = await fetch(path, { method: "POST", headers, body, signal });
-  if (!res.ok) throw await directorResponseError(res);
+  if (!res.ok) {
+    const error = await directorResponseError(res);
+    if (attachments.length && res.status === 400) throw new DirectorChatError(error.message, "INVALID_ATTACHMENT");
+    throw error;
+  }
   if (!res.body) throw new Error("No stream body");
 
   const reader = res.body.getReader();
@@ -316,7 +327,8 @@ export async function chatWithDirectorStream(
       return;
     }
     const t = ev.type || "";
-    if (t === "status" && ev.text) handlers.onStatus?.(ev.text);
+    if (t === "request_saved" && ev.text) handlers.onRequestSaved?.(ev.text);
+    else if (t === "status" && ev.text) handlers.onStatus?.(ev.text);
     else if (t === "runtime" && ev.text) handlers.onRuntime?.(ev.text);
     else if (t === "think" && ev.text) handlers.onThink?.(ev.text);
     else if (t === "token" && ev.text) handlers.onToken?.(ev.text);

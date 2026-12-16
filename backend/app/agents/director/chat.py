@@ -132,6 +132,7 @@ async def handle_chat(
     on_progress: ProgressFn | None = None,
     user_images_b64: list[str] | None = None,
     user_image_captions: list[str] | None = None,
+    document_context: str = "",
     managed_session_id: str | None = None,
 ) -> ChatResult:
     """Preserve the public chat entry point while delegating orchestration."""
@@ -148,6 +149,7 @@ async def handle_chat(
             history=history, on_progress=on_progress,
             user_images_b64=user_images_b64,
             user_image_captions=user_image_captions,
+            document_context=document_context,
             context_capacity=context_capacity,
             managed_session_id=managed_session_id,
         )
@@ -160,5 +162,6 @@ async def handle_chat(
         on_progress=on_progress,
         user_images_b64=user_images_b64,
         user_image_captions=user_image_captions,
+        document_context=document_context,
         run_tools=_run_tools,
     )

@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .provider import LLMResult
+from .chat_requests import record_request
 
 _FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -140,6 +141,8 @@ class CodexClient:
             if options and options.get("num_predict"):
                 prompt += f"Limit the answer to {options['num_predict']} tokens.\n"
             prompt += json.dumps(history, ensure_ascii=False)
+            record_request("codex", model, prompt=prompt, attachments=[p.name for p in files],
+                           output_schema=_tool_schema(tools) if tools else None)
             return _result(await self._run([*cmd, "-"], folder, prompt), tools)
 
     async def chat(self, model, prompt, *, system=None, images=None, **kwargs):
