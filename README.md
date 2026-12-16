@@ -172,6 +172,34 @@ unloads stop GPU handoff. Servers on independent GPUs do not block local chat
 or receive unload requests for local generation. The existing API key also
 authenticates Strata's management calls.
 
+### ChatGPT sign-in through Codex
+
+Install the Codex CLI and run `codex login` as the account that runs the backend.
+Confirm `codex login status` reports ChatGPT. In `backend/.env`, set
+
+```dotenv
+DS_LLM_PROVIDER=codex
+DS_CODEX_EXECUTABLE=codex
+DS_DIRECTOR_PLAN_MODEL=codex-default
+DS_DIRECTOR_VISION_BASE_URL=
+DS_DIRECTOR_VISION_MODEL=
+DS_VRAM_SHARED_GPU=false
+```
+
+Use the absolute path to the Codex executable if it is outside PATH. The
+`codex-default` selection lets the CLI choose its model. To pin a model, use
+an ID available to your ChatGPT account. Restart the backend and check
+`/api/director/model` for `"provider":"codex"` and `"reachable":true`.
+
+Each inference sends Studio context and attached images to Codex using your
+ChatGPT allowance. Keep Studio accessible only to trusted users. The backend
+runs ephemeral, read-only CLI turns in a temporary directory. Studio validates
+and executes Director tool requests. Answers arrive in one piece. The token
+budget is a prompt instruction. Image generation still uses ComfyUI.
+The Codex provider ignores the compatible endpoint and API key.
+
+### OpenAI API
+
 For the OpenAI API:
 
 ```dotenv

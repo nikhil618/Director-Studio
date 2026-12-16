@@ -70,6 +70,8 @@ def get_director_model(provider_id: str | None = None) -> str:
             persisted_provider is None and provider == "ollama"
         ):
             return persisted_model
+    if provider == "codex":
+        return settings.director_plan_model.strip() or "codex-default"
     if provider == "ollama":
         return (settings.director_plan_model or "").strip()
     return ""
@@ -141,7 +143,7 @@ def model_status(provider_id: str | None = None) -> dict[str, Any]:
         "model": get_director_model(provider),
         "override": override,
         "persisted": persisted,
-        "env_default": settings.director_plan_model if provider == "ollama" else "",
+        "env_default": settings.director_plan_model if provider in {"ollama", "codex"} else "",
         "source": (
             "runtime"
             if override
