@@ -88,9 +88,10 @@ class Settings(BaseSettings):
 
     # Director LLM. Exactly one provider is active for the process.
     llm_provider: Literal[
-        "ollama", "lm-studio", "llama-swap", "openai-compatible"
+        "ollama", "lm-studio", "llama-swap", "openai-compatible", "codex"
     ] = "ollama"
     llm_base_url: str = ""
+    codex_executable: str = "codex"
     llm_api_key: str | None = None
     llm_timeout_sec: float = 600.0
     # Residency API is independent of the inference provider/protocol.

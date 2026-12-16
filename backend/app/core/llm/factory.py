@@ -39,6 +39,17 @@ class ActiveProvider:
 @lru_cache(maxsize=1)
 def get_llm_provider():
     provider_id = settings.llm_provider
+    if provider_id == "codex":
+        from .codex import CodexClient
+
+        client = CodexClient(
+            settings.codex_executable,
+            settings.llm_timeout_sec,
+            settings.director_plan_model.strip() or "codex-default",
+        )
+        return ActiveProvider(
+            provider_id, client, RemoteLifecycle(client, provider_id=provider_id), client.list_models
+        )
     if provider_id == "ollama":
         provider = OllamaLLMProvider()
         provider.lifecycle = LocatedLifecycle(provider.lifecycle, shared=resolve_shared_gpu(
