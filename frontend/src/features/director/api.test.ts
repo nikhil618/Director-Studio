@@ -54,13 +54,14 @@ it("uses multipart transport when Director chat includes images", async () => {
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, body: stream });
   vi.stubGlobal("fetch", fetchMock);
   const file = new File(["pixels"], "frame.png", { type: "image/png" });
+  const doc = new File(["# Notes"], "notes.md");
 
   const result = await chatWithDirectorStream(
     "prj_test",
     "Inspect this",
     [],
     {},
-    [file],
+    [file, doc],
   );
 
   expect(result.reply).toBe("Visible");
@@ -71,6 +72,7 @@ it("uses multipart transport when Director chat includes images", async () => {
   const form = init.body as FormData;
   expect(form.get("message")).toBe("Inspect this");
   expect(form.getAll("images")).toEqual([file]);
+  expect(form.getAll("markdown")).toEqual([doc]);
 });
 
 it("carries retry authority as typed data instead of chat text", async () => {

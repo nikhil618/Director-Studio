@@ -552,7 +552,7 @@ class BackendTurn:
 @scoped_task_turn
 async def handle_harness_chat(*, project_id, message, svc, chat_fn=None, history=None,
                               on_progress=None, user_images_b64=None, user_image_captions=None,
-                              context_capacity=None, managed_session_id=None):
+                              context_capacity=None, managed_session_id=None, document_context=""):
     context_capacity = context_capacity or settings.director_num_ctx
     turn = BackendTurn(project_id, message, svc, chat_fn, images=user_images_b64,
                        captions=user_image_captions, on_progress=on_progress, history=history)
@@ -569,7 +569,7 @@ async def handle_harness_chat(*, project_id, message, svc, chat_fn=None, history
     try:
         result = await HarnessClient(settings.harness_base_url, settings.harness_internal_token,
                                      timeout=settings.harness_turn_timeout_sec).run(
-            {"message": message, "history": [],
+            {"message": message + document_context, "history": [],
              "session_id": managed_session_id or harness_session_id(project_id),
              # Harness meters prompt pressure. Reserve the provider-reported
              # completion allowance so long history is compacted before it can

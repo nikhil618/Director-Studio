@@ -1076,6 +1076,49 @@ def test_director_chat_history_is_persisted_and_reloaded(client, monkeypatch):
     assert all(item["id"] and item["created_at"] for item in history.json())
 
 
+def test_markdown_and_request_history(client, monkeypatch):
+    from app.agents.director import chat
+    from app.core.llm.chat_requests import record_chat, record_request
+    from app.core.projects.store import load_project
+
+    project_id = client.post("/api/projects", json={"name": "Docs", "script_text": ""}).json()["id"]
+
+    async def handle(*, message, document_context, **kwargs):
+        assert message == "Review"
+        assert "outline.md" in document_context and "Corridor" in document_context
+        record_chat("ollama", "test", [{"role": "user", "content": message + document_context,
+                                        "images": ["private-image-bytes"]}])
+        record_request("codex", "test", prompt="Follow-up")
+        return chat.ChatResult(reply="OK", project=load_project(project_id))
+
+    monkeypatch.setattr(chat, "handle_chat", handle)
+    url = f"/api/projects/{project_id}/chat"
+    response = client.post(url + "/stream/images", data={"message": "Review"},
+                           files={"markdown": ("outline.md", b"# Corridor", "text/markdown")})
+    assert response.status_code == 200
+    assert response.text.count("request_saved") == 2
+    user, reply = client.get(url + "/history").json()
+    assert user["documents"] == [{"name": "outline.md", "text": "# Corridor"}]
+    assert user["has_requests"] and not reply["has_requests"]
+    calls = client.get(url + "/requests/" + user["id"])
+    assert "private-image-bytes" not in calls.text
+    assert calls.json()[0]["messages"][0]["image_count"] == 1
+    assert calls.json()[1]["prompt"] == "Follow-up"
+    assert client.get(url + "/requests/" + reply["id"]).status_code == 404
+
+
+@pytest.mark.parametrize("name,data", [
+    ("bad.md", b"\xff"), ("bad.md", b"\0"), ("bad.txt", b"text"),
+    ("empty.md", b" "), ("big.md", b"x" * 131073),
+])
+def test_invalid_markdown_is_not_saved(client, name, data):
+    project_id = client.post("/api/projects", json={"name": "Docs", "script_text": ""}).json()["id"]
+    response = client.post(f"/api/projects/{project_id}/chat/stream/images",
+                           data={"message": "Review"}, files={"markdown": (name, data)})
+    assert response.status_code == 400
+    assert load_chat_history(project_id) == []
+
+
 def test_director_chat_image_upload_is_persisted_and_forwarded(client, monkeypatch):
     created = client.post(
         "/api/projects",

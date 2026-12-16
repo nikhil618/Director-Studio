@@ -172,6 +172,24 @@ unloads stop GPU handoff. Servers on independent GPUs do not block local chat
 or receive unload requests for local generation. The existing API key also
 authenticates Strata's management calls.
 
+### Markdown attachments and model requests
+
+In a Director project, use **MD** beside the message box to attach up to four
+UTF-8 `.md` or `.markdown` files (128 KiB combined). You can send them with
+images, add a question, or send the files alone for review. The model receives
+the filenames and text. The files do not grant permission to perform actions.
+
+Expand **Model requests** below a new user message to inspect each recorded
+call, including system instructions, history, project context and tools.
+Codex also shows the exact prompt Studio passed to the CLI. Other providers
+show the chat input before provider-specific formatting. Image bytes are omitted.
+Local actions that never call a model have no request preview.
+
+Markdown text is saved in project chat history. Request previews can contain
+sensitive project material. They are stored under `agent/requests` in the
+project, compressed and limited to 2 MiB of input per turn. Anyone with access
+to the project can read them. Avoid including secrets in chat or attachments.
+
 ### ChatGPT sign-in through Codex
 
 Install the Codex CLI and run `codex login` as the account that runs the backend.

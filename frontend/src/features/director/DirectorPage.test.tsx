@@ -514,6 +514,38 @@ describe("Director shot actions", () => {
     expect(await screen.findByText("The references are coherent and the H3 prompt is updated.")).toBeTruthy();
   });
 
+  it("sends Markdown alone and expands the model input on demand", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, json: async () => [{ provider: "codex", model: "test",
+        prompt: 'Instructions\n[{"role":"user","content":"# Story outline"}]' }],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      vi.mocked(chatWithDirectorStream).mockImplementationOnce(async (_, _text, _history, handlers) => {
+        handlers?.onRequestSaved?.("msg_test");
+        return { reply: "Reviewed", actions: [], project: projectState.project!,
+          shots: [testShot], images: [], thinking: "", steps: [] };
+      });
+      render(<DirectorPage />);
+      await screen.findByRole("heading", { name: "1. Corridor walk-in" });
+      const file = new File(["# Story outline"], "story.MD");
+      const input = screen.getByLabelText("Add Markdown files");
+      fireEvent.change(input, { target: { files: [file] } });
+      fireEvent.click(screen.getByLabelText("Remove story.MD"));
+      expect(screen.queryByText("story.MD")).toBeNull();
+      fireEvent.change(input, { target: { files: [file] } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await screen.findByText("Reviewed");
+      expect(vi.mocked(chatWithDirectorStream).mock.calls[0][4]).toEqual([file]);
+      expect(screen.queryByText("# Story outline")).toBeNull();
+      fireEvent.click(screen.getByText("Model requests"));
+      expect(await screen.findByText("# Story outline")).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledWith("/api/projects/prj_test/chat/requests/msg_test", expect.any(Object));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("previews uploaded images and sends them to the Director Agent", async () => {
     vi.mocked(chatWithDirectorStream).mockResolvedValue({
       reply: "I can see the blocking.", actions: [], project: projectState.project!,

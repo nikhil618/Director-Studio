@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import gzip
 import io
 import json
 import logging
@@ -66,7 +67,10 @@ from ..core.projects.models import (
     picture_ref_signature,
     voice_ref_signature,
 )
+from ..core.llm.chat_requests import RequestRecorder, current_recorder, record_chat, request_path
 from ..core.projects.chat_history import (
+    ChatDocument,
+    document_context,
     DirectorChatImage,
     DirectorChatMessage,
     agent_history,
@@ -852,6 +856,9 @@ async def _make_chat_fn(
                     observe_request("chat.native", messages,
                         tools=[] if forced_tool_schema is not None else tools,
                         image_count=sum(len(m.get("images") or []) for m in messages))
+                    record_chat(provider_id, plan_model, messages,
+                                tools=None if forced_tool_schema else tools,
+                                format=forced_tool_schema or response_format)
                     result = await usage_reporter.call(
                         client, plan_model,
                         purpose=_kwargs.get("inference_purpose", "turn"),
@@ -890,6 +897,7 @@ async def _make_chat_fn(
                         "and execute it."
                     )
                     observe_request("chat.fallback", [{"role": "user", "content": fallback_prompt}])
+                    record_chat(provider_id, plan_model, [{"role": "user", "content": fallback_prompt}])
                     return await client.generate(plan_model, fallback_prompt)
                 # Compaction output belongs to Harness history, not the visible
                 # assistant reply. Keep usage events and return the full result.
@@ -904,6 +912,10 @@ async def _make_chat_fn(
                         )
                 return result
 
+            record_chat(provider_id, plan_model, [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user, "images": use_images},
+            ] if use_images else [{"role": "user", "content": prompt}])
             # Prefer streaming so UI can show tokens live
             observe_request("chat.generate", ([{"role": "system", "content": system},
                 {"role": "user", "content": user}] if use_images else
@@ -1064,7 +1076,22 @@ async def project_chat_endpoint(
 async def project_chat_history_endpoint(project_id: str) -> list[DirectorChatMessage]:
     if load_project(project_id) is None:
         raise HTTPException(404, "Project not found")
-    return load_chat_history(project_id)
+    history = load_chat_history(project_id)
+    for message in history:
+        if message.role == "user" and re.fullmatch(r"msg_[a-f0-9]{32}", message.id):
+            message.has_requests = request_path(project_id, message.id).is_file()
+    return history
+
+
+@router.get("/projects/{project_id}/chat/requests/{message_id}")
+async def chat_requests(project_id: str, message_id: str):
+    if not load_project(project_id) or not re.fullmatch(r"msg_[a-f0-9]{32}", message_id):
+        raise HTTPException(404, "Request not found")
+    path = request_path(project_id, message_id)
+    if not path.is_file():
+        raise HTTPException(404, "Request not found")
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        return [json.loads(line) for line in stream]
 
 
 class ChatCompactionResult(BaseModel):
@@ -1206,6 +1233,7 @@ async def _project_chat_stream_response(
     user_images_b64: list[str] | None = None,
     user_image_captions: list[str] | None = None,
     user_history_images: list[DirectorChatImage] | None = None,
+    documents: list[ChatDocument] | None = None,
     user_upload_dir: Path | None = None,
     prompt_retry: PromptRetryRequest | None = None,
     segment_selection: SegmentSelection | None = None,
@@ -1250,15 +1278,17 @@ async def _project_chat_stream_response(
             "Director chat is already running for this project",
         ) from exc
 
-    append_chat_message(
+    user_entry = append_chat_message(
         project_id,
         role="user",
         content=msg,
+        documents=documents,
         images=list(user_history_images or []),
     )
 
     async def runner() -> None:
         try:
+            current_recorder.set(RequestRecorder(project_id, user_entry.id, queue))
             result = await _run_scoped_prompt_retry(project_id, prompt_retry, svc, on_progress) if prompt_retry else await handle_chat(
                 project_id=project_id,
                 message=agent_msg,
@@ -1266,6 +1296,7 @@ async def _project_chat_stream_response(
                 chat_fn=chat_fn,
                 history=history,
                 on_progress=on_progress,
+                document_context=document_context(documents or []),
                 user_images_b64=list(user_images_b64 or []),
                 user_image_captions=list(user_image_captions or []),
             )
@@ -1342,7 +1373,8 @@ async def project_chat_image_stream_endpoint(
     message: str = Form(...),
     history: str = Form("[]"),
     segment_selection: str = Form(""),
-    images: list[UploadFile] = File(...),
+    images: list[UploadFile] = File(default=[]),
+    markdown: list[UploadFile] = File(default=[]),
     svc: DirectorService = Depends(get_director_service),
 ):
     if load_project(project_id) is None:
@@ -1357,15 +1389,35 @@ async def project_chat_image_stream_endpoint(
         await _assert_chat_available()
     except GenerationActiveError as exc:
         raise _generation_active_http(exc) from exc
+    if len(markdown) > 4:
+        raise HTTPException(400, "Attach at most four Markdown files")
+    documents = []
+    remaining = 128 * 1024
+    for upload in markdown:
+        name = Path((upload.filename or "").replace("\\", "/")).name
+        if not name.isprintable() or Path(name).suffix.lower() not in {".md", ".markdown"}:
+            raise HTTPException(400, "Expected a .md or .markdown file")
+        raw = await upload.read(remaining + 1)
+        remaining -= len(raw)
+        if remaining < 0:
+            raise HTTPException(400, "Markdown attachments exceed 128 KiB total")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(400, f"{name} must be UTF-8 text") from exc
+        if not text.strip() or "\x00" in text:
+            raise HTTPException(400, f"{name} must contain Markdown text")
+        documents.append(ChatDocument(name=name, text=text))
     batch = await _persist_chat_images(project_id, images)
-    if not batch.encoded:
-        raise HTTPException(400, "at least one image is required")
+    if not batch.encoded and not documents:
+        raise HTTPException(400, "At least one attachment is required")
     try:
         return await _project_chat_stream_response(
             project_id=project_id,
             message=message,
             request_history=_parse_chat_history(history),
             svc=svc,
+            documents=documents,
             user_images_b64=batch.encoded,
             user_image_captions=batch.captions,
             user_history_images=batch.history_images,
