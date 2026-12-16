@@ -79,7 +79,8 @@ class H3Ref2VaPipeline(Pipeline):
             raise ValueError('Native cache output does not match this job')
         if cache.get('comfy_base_url', '').rstrip('/') != settings.comfy_base_url.rstrip('/'):
             raise ValueError('Native cache output host changed')
-        async with httpx.AsyncClient(trust_env=False, timeout=30) as client:
+        from ...core.comfy import comfy_auth
+        async with httpx.AsyncClient(trust_env=False, timeout=30, auth=comfy_auth()) as client:
             response = await client.head(settings.comfy_base_url.rstrip('/') + '/view', params={
                 'type': 'output', 'subfolder': cache['save_prefix'].rsplit('/', 1)[0],
                 'filename': 'clip_00001.safetensors'})

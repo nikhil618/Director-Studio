@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     comfy_mcp_command: str = "comfy-mcp"
     comfy_mcp_args: str = ""
     comfy_mcp_comfy_bin: str = "comfy"
+    # How local Comfy workflows reach ComfyUI. ``mcp`` uses comfy-mcp, which only
+    # supports an unauthenticated loopback http server. ``direct`` talks to the
+    # ComfyUI HTTP API itself, so it works with remote/https/password-protected
+    # servers. ``auto`` picks direct when a password is set or the server is remote.
+    comfy_transport: Literal["auto", "mcp", "direct"] = "auto"
+    # Optional HTTP Basic credentials sent on every direct ComfyUI request.
+    comfy_username: str = "comfy"
+    comfy_password: str | None = None
     h3_minimax_base_url: str = "https://api.minimax.io"
     h3_minimax_api_key: str | None = Field(
         default=None,

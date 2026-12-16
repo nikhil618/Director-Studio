@@ -53,6 +53,11 @@ class ComfyExecutionAdapter:
             job.status = JobStatus.uploading
             store.save_job(job)
             await runtime.update_phase(job.id, job.status.value, "uploading")
+            static = getattr(pipeline, "static_inputs", None)
+            for name, data in (static(job) if callable(static) else {}).items():
+                stored = await client.upload_image(data, name, overwrite=True)
+                if stored != name:
+                    raise ComfyError(f"ComfyUI stored support file {name} as {stored}")
             uploaded: dict[str, str] = {}
             for kind, (filename, data) in inputs.items():
                 if cancel_event.is_set():
@@ -74,6 +79,9 @@ class ComfyExecutionAdapter:
             job.status = JobStatus.running
             store.save_job(job)
             await runtime.update_phase(job.id, job.status.value, "generating")
+            prepare = getattr(client, "prepare_workflow", None)
+            if callable(prepare):
+                prompt = await prepare(prompt)
             prompt_id = await client.queue_prompt(prompt)
             job.comfy_prompt_id = prompt_id
             store.save_job(job)
@@ -144,7 +152,11 @@ class ComfyExecutionAdapter:
     ) -> None:
         try:
             client = _client_for_job(runtime, job) if job else runtime.client_factory()
-            await client.interrupt()
+            prompt_id = getattr(job, "comfy_prompt_id", None) if job else None
+            if prompt_id:
+                await client.interrupt(prompt_id)
+            else:
+                await client.interrupt()
         except Exception:
             return
 

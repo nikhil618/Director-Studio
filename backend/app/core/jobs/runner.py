@@ -10,7 +10,7 @@ from ...integrations.comfy_mcp import ComfyMcpClient
 from ...integrations.minimax_h3 import MiniMaxH3Client
 from ...pipelines.base import ExternalPipeline
 from ...pipelines.registry import get_pipeline
-from ..comfy import ComfyClient, ComfyError
+from ..comfy import ComfyClient, ComfyError, use_direct_transport
 from ..paths import find_job_dir
 from ..schemas import JobRecord, JobStatus
 from ..vram import get_orchestrator
@@ -34,7 +34,23 @@ _comfy_mcp_execution_adapter = ComfyMcpExecutionAdapter()
 _external_execution_adapter = ExternalExecutionAdapter()
 _h3_api_execution_adapter = H3ApiExecutionAdapter()
 _comfy_mcp_client = ComfyMcpClient()
-_execution_adapters = ExecutionAdapterRegistry(
+
+
+class _TransportAwareRegistry(ExecutionAdapterRegistry):
+    """Route local Comfy workflows to the direct HTTP adapter when configured.
+
+    comfy-mcp only reaches an unauthenticated loopback ComfyUI; a remote or
+    password-protected server (DS_COMFY_PASSWORD / https) uses the direct API.
+    """
+
+    def resolve(self, pipeline: Any, *, job: Any | None = None) -> Any:
+        adapter = super().resolve(pipeline, job=job)
+        if adapter.id == "comfy_mcp" and use_direct_transport():
+            return _comfy_execution_adapter
+        return adapter
+
+
+_execution_adapters = _TransportAwareRegistry(
     [
         _comfy_execution_adapter,
         _comfy_mcp_execution_adapter,
@@ -378,11 +394,20 @@ async def _save_completed_outputs(
         if hasattr(pipeline, "labels_for_job")
         else pipeline.output_labels
     )
-    job.status = JobStatus.succeeded
-    job.error = None
     job.outputs = store.build_output_slots(job_id, saved, labels=labels)
     job.input_previews = store.input_preview_urls(job_id)
+    verify_hook = getattr(pipeline, "verify_job_outputs", None)
+    if callable(verify_hook):
+        await verify_hook(job)
+    job.status = JobStatus.succeeded
+    job.error = None
     store.save_job(job)
+    success_hook = getattr(pipeline, "on_job_succeeded", None)
+    if callable(success_hook):
+        try:
+            success_hook(job)
+        except Exception:
+            logger.exception("success hook failed for job %s (%s)", job_id, job.pipeline_id)
     logger.info(
         "Job %s (%s) succeeded with %s outputs",
         job_id,

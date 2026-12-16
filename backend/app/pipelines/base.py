@@ -77,6 +77,14 @@ class Pipeline(_PipelineCommon, ABC):
     execution_adapter_id = "comfy_mcp"
     generation_kind: Literal["image", "video"] = "image"
 
+    def static_inputs(self, job: JobRecord) -> dict[str, bytes]:
+        """Fixed-name support files the workflow expects in ComfyUI's input folder.
+
+        Adapters upload these under their exact names (overwriting) before the
+        graph is queued, so a fresh or remote ComfyUI needs no manual setup.
+        """
+        return {}
+
     @abstractmethod
     def build_prompt(
         self,
