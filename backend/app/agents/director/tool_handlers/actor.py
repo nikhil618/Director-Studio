@@ -37,10 +37,25 @@ def _save_proposal(project_id: str, proposal: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
+def actor_review_text(project_id: str, proposal_id: str) -> str | None:
+    """Display exactly the saved fields that approval will run."""
+    pending = _load_proposal(project_id)
+    if not pending or pending["state"] != "pending" or pending["id"] != proposal_id:
+        return None
+    args = pending["args"]
+    lines = [f"{args['name']} ({args['provider']})", args["description"]]
+    for key, label in (("body_description", "Build"), ("hair_description", "Hair"),
+                       ("wardrobe_description", "Wardrobe")):
+        if args.get(key):
+            lines.append(f"{label} · {args[key]}")
+    lines.append(f"Generation prompt\n{args['generation_prompt']}")
+    return "\n\n".join(lines)
+
+
 def _confirms_actor_proposal(message: str) -> bool:
     # Approval must be an unqualified reply, not a sentence changing the design.
     return bool(re.fullmatch(
-        r"(?:确认|确认生成|可以|同意|开始生成|生成吧|就这样|yes|confirm|go ahead)[。.!！\s]*",
+        r"(?:确认|确认生成|可以|同意|开始生成|生成吧|就这样|yes|confirm|i confirm|approve|i approve|generate|go ahead)[。.!！\s]*",
         normalize_text(message),
         flags=re.I,
     ))
@@ -100,7 +115,9 @@ async def handle_actor_tool(
             "provider": provider,
         }
         pending = _load_proposal(project_id)
-        if pending is None or pending.get("args") != proposed_args:
+        if (not pending or pending.get("state") != "pending"
+                or pending.get("args") != proposed_args
+                or pending.get("request_message") != normalize_text(user_feedback)):
             pending = {
                 "id": f"ades_{uuid.uuid4().hex[:12]}",
                 "args": proposed_args,
@@ -111,7 +128,7 @@ async def handle_actor_tool(
         notes.append(
             f"Actor design proposal {pending['id']} for {actor_name} ({provider}) is pending. "
             "No generation job was started. Show the proposed identity, wardrobe, and "
-            "prompt to the user and ask for a later text confirmation."
+            'prompt to the user. The chat provides Approve and Modify buttons. Do not request a typed reply.'
         )
         if result_payloads is not None:
             result_payloads.append({
@@ -134,7 +151,8 @@ async def handle_actor_tool(
             normalize_text(user_feedback) == pending.get("request_message")
         ):
             raise ValueError(
-                "confirm_actor_design requires an unqualified confirmation in a later user reply"
+                "confirm_actor_design requires an unqualified confirmation in a later user reply. "
+                'Use Approve to run the saved proposal unchanged.'
             )
         proposed_args = pending["args"]
         actor_name = proposed_args["name"]

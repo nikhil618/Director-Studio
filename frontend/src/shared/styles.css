@@ -335,8 +335,24 @@ code {
   max-width: 100%;
 }
 
+.chat-proposal-editor {
+  display: block;
+  width: min(36rem, 100%);
+  min-height: 12rem;
+  max-height: 45vh;
+  resize: vertical;
+  padding: 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-panel);
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+}
+
 .chat-message-actions {
   display: flex;
+  gap: 0.5rem;
   margin-top: 0.65rem;
 }
 

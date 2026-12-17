@@ -149,6 +149,7 @@ export interface ChatMessage {
   thinking?: string;
   /** Pipeline steps: GPU queue, tools, etc. */
   steps?: string[];
+  actor_proposal_id?: string | null;
   prompt_retry?: PromptRetryRequest | null;
 }
 
@@ -190,6 +191,7 @@ export interface ChatResponse {
   images?: ChatImage[];
   thinking?: string;
   steps?: string[];
+  actor_proposal_id?: string | null;
   prompt_retry?: PromptRetryRequest | null;
 }
 
@@ -264,6 +266,8 @@ export async function chatWithDirector(
 }
 
 /** Stream Director chat (SSE). Live status / thinking / tokens; final result on resolve. */
+export type ActorReview = { proposal_id: string; action: "approve" | "modify" };
+
 export async function chatWithDirectorStream(
   projectId: string,
   message: string,
@@ -273,6 +277,7 @@ export async function chatWithDirectorStream(
   signal?: AbortSignal,
   promptRetry?: PromptRetryRequest,
   segmentSelection?: SegmentSelection,
+  actorReview?: ActorReview,
 ): Promise<ChatResponse> {
   if (promptRetry && attachments.length) throw new Error("Prompt retry cannot include new attachments");
   const serializedHistory = history.map((h) => ({ role: h.role, content: h.content }));
@@ -291,7 +296,7 @@ export async function chatWithDirectorStream(
     body = form;
     headers = { Accept: "text/event-stream" };
   } else {
-    body = JSON.stringify({ message, history: serializedHistory, ...(promptRetry ? { prompt_retry: promptRetry } : {}), ...(segmentSelection ? { segment_selection: segmentSelection } : {}) });
+    body = JSON.stringify({ message, history: serializedHistory, ...(actorReview ? { actor_review: actorReview } : {}), ...(promptRetry ? { prompt_retry: promptRetry } : {}), ...(segmentSelection ? { segment_selection: segmentSelection } : {}) });
     headers = { "Content-Type": "application/json", Accept: "text/event-stream" };
   }
   const res = await fetch(path, { method: "POST", headers, body, signal });
