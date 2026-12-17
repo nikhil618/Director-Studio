@@ -5,6 +5,7 @@ import {
   type Shot,
 } from "../../shared/api/types";
 import { ResizableWorkspace } from "../../shared/components/ResizableWorkspace";
+import { Markdown } from "../../shared/components/Markdown";
 import { useProject } from "../../shared/project/ProjectContext";
 import type { SegmentSelection } from "../music/api";
 import { SongTransport } from "../music/SongTransport";
@@ -13,6 +14,8 @@ import { ModelRequests } from "./ModelRequests";
 import { ContextUsagePanel } from "./ContextUsage";
 import { ContextCompaction } from "./ContextCompaction";
 import { MobileShotDrawer } from "./MobileShotDrawer";
+import { BatchTray } from "../batch/BatchTray";
+import { announceBatchChanged } from "../batch/api";
 import { continuationFocus } from "./VideoContextPanel";
 import { notifyLibraryChanged } from "../library/libraryChanges";
 import {
@@ -445,6 +448,7 @@ function DirectorAgentWorkspace({
           refreshProjects(),
         ]);
         notifyLibraryChanged();
+        announceBatchChanged(projectId);
         if (!disposed) setMessages(savedMessages);
       } catch (cause) {
         if (!disposed) {
@@ -628,6 +632,8 @@ function DirectorAgentWorkspace({
             if (chatAbortRef.current !== controller || usageProjectRef.current !== targetId) return;
             void loadProject(targetId).catch(() => undefined);
             notifyLibraryChanged();
+            // Director tools may have staged Layouts, Actors or videos in the batch.
+            announceBatchChanged(targetId);
           }, 400);
         },
       };
@@ -709,6 +715,8 @@ function DirectorAgentWorkspace({
       // Failed or cancelled turns can still have saved Shots or Actors before stopping.
       if (!shotsSynced && usageProjectRef.current === targetId) void loadProject(targetId).catch(() => undefined);
       notifyLibraryChanged();
+      // The turn may have staged jobs after the last tool refresh ran (or was cancelled above).
+      announceBatchChanged(targetId);
       if (usageProjectRef.current === targetId) {
         setContextUsage((calls) => calls.map((call) => call.status === "running"
           ? { ...call, status: controller.signal.aborted ? "cancelled" : "failed" }
@@ -856,6 +864,17 @@ function DirectorAgentWorkspace({
         {pollError ? <div className="banner error" role="alert" aria-live="polite">{pollError}</div> : null}
         {vramPollError ? <div className="banner error" role="alert" aria-live="polite">{vramPollError}</div> : null}
 
+        {projectId ? (
+          <BatchTray
+            projectId={projectId}
+            shotTitles={Object.fromEntries(shots.map((shot) => [shot.id, shot.title]))}
+            onChanged={() => {
+              void loadProject(projectId).catch(() => undefined);
+              notifyLibraryChanged();
+            }}
+          />
+        ) : null}
+
         {generationLocked && vramStatus ? (
           <div className="director-generation-status" role="status" aria-live="polite">
             <span className="director-generation-dot" aria-hidden="true" />
@@ -902,7 +921,9 @@ function DirectorAgentWorkspace({
                   value={edit.text}
                   onChange={e => setProposalEdit({ ...edit, text: e.target.value })}
                 />
-              ) : <div className="chat-content">{m.content}</div>}
+              ) : m.role === "assistant"
+                ? <Markdown className="chat-content" text={m.content} />
+                : <div className="chat-content">{m.content}</div>}
               {proposalId && (
                 <div className="chat-message-actions">
                   <button
@@ -987,7 +1008,7 @@ function DirectorAgentWorkspace({
                 </div>
               ) : null}
               {liveTokens ? (
-                <div className="chat-content draft-tokens">{liveTokens}</div>
+                <Markdown className="chat-content draft-tokens" text={liveTokens} />
               ) : null}
             </div>
           ) : null}

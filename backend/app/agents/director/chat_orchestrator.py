@@ -701,8 +701,9 @@ def _explicit_layout_queue_note(shot: Shot) -> str:
         return f"Could not queue a Layout for **{shot.title}**"
     layout = shot.layout_refs[-1]
     source_count = len(layout.source_refs)
+    verb = "Staged (in the batch, not yet sent to the GPU)" if layout.job_status == JobStatus.draft else "Queued"
     return (
-        f"Queued Layout {layout.id} for **{shot.title}**: "
+        f"{verb} Layout {layout.id} for **{shot.title}**: "
         f"purpose {layout.purpose!r}, job {layout.job_id or '(none)'}, "
         f"{source_count} source{'s' if source_count != 1 else ''}"
     )

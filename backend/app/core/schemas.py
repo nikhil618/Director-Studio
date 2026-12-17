@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class JobStatus(str, Enum):
+    # Staged in a project batch; nothing has been sent to a provider yet.
+    draft = "draft"
     queued = "queued"
     uploading = "uploading"
     running = "running"
@@ -27,6 +29,20 @@ class ComfyImageRef(BaseModel):
     filename: str
     subfolder: str = ""
     type: str = "output"
+
+
+class StagedInfo(BaseModel):
+    """How a draft job was staged, so its guard rails can be re-run at send time."""
+
+    kind: str
+    target_id: str | None = None
+    guard_fingerprint: str = ""
+    staged_at: str = ""
+    # Kind-specific arguments the guard needs to rebuild the job (e.g. H3 options).
+    options: dict[str, Any] = Field(default_factory=dict)
+    redo_of: str | None = None
+    stale_reason: str | None = None
+    batch_run_id: str | None = None
 
 
 class JobRecord(BaseModel):
@@ -51,6 +67,8 @@ class JobRecord(BaseModel):
     library_asset_id: str | None = None
     # Owning project for assets / production outputs (None = unassigned / legacy)
     project_id: str | None = None
+    # Present for jobs created through the batch (draft) path.
+    staged: StagedInfo | None = None
 
     @model_validator(mode="before")
     @classmethod

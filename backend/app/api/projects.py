@@ -2181,18 +2181,31 @@ async def post_video_context_upload(
         raise HTTPException(400, str(exc)) from exc
 
 
-@router.post("/shots/{shot_id}/submit", response_model=Shot)
-async def submit_shot_endpoint(
-    shot_id: str,
-    svc: DirectorService = Depends(get_director_service),
-    options: H3SubmitOptions | None = None,
-) -> Shot:
-    """Queue pure H3 Ref2AV after shot approve + preflight.
+@dataclass
+class PreparedH3Submission:
+    """Everything the H3 preflight approved, ready to become a job."""
 
-    Layout reference-frame is optional. Requires approved status, complete six-section
-    prompt, and ≥1 image ref. Stages library ref bytes in picture order.
-    If the current layout is newer than the prompt, refreshes the prompt through
-    the Director Agent before preflight. Matching prompts do not wake the LLM.
+    shot: Shot
+    latest_shot: Shot
+    name: str
+    notes: str
+    params: dict[str, Any]
+    images: dict[str, tuple[str, bytes]]
+
+    def fingerprint(self) -> str:
+        from ..core.jobs.batch import fingerprint
+
+        return fingerprint(self.params, self.images)
+
+
+async def prepare_h3_submission(
+    shot_id: str,
+    svc: DirectorService,
+    options: H3SubmitOptions | None = None,
+) -> PreparedH3Submission:
+    """Run every H3 submit guard rail and build the job inputs, without creating a job.
+
+    Shared by the immediate submit and by the batch (at staging and again at send).
     """
     shot = _find_shot(shot_id)
     project = load_project(shot.project_id)
@@ -2555,9 +2568,9 @@ async def submit_shot_endpoint(
         staged_hashes = [hashlib.sha256(images[key][1]).hexdigest() for key in image_keys]
         if staged_hashes != [record.get("content_sha256") for record in reference_evidence]:
             raise HTTPException(409, "reference_input_changed: staged images differ from reviewed references; refresh before submitting")
-    job = create_job(
-        pipeline_id="h3_ref2va",
-        asset_kind="productions",
+    return PreparedH3Submission(
+        shot=shot,
+        latest_shot=latest_shot,
         name=f"h3:{shot.title}",
         notes=shot.script_beat,
         params={
@@ -2589,6 +2602,31 @@ async def submit_shot_endpoint(
             "output_prefix": f"director-studio/{shot.project_id}/{shot.id}/h3",
             **({} if staged_context is None else staged_context["params"]),
         },
+        images=images,
+    )
+
+
+@router.post("/shots/{shot_id}/submit", response_model=Shot)
+async def submit_shot_endpoint(
+    shot_id: str,
+    svc: DirectorService = Depends(get_director_service),
+    options: H3SubmitOptions | None = None,
+) -> Shot:
+    """Queue pure H3 Ref2AV after shot approve + preflight.
+
+    Layout reference-frame is optional. Requires approved status, complete six-section
+    prompt, and ≥1 image ref. Stages library ref bytes in picture order.
+    If the current layout is newer than the prompt, refreshes the prompt through
+    the Director Agent before preflight. Matching prompts do not wake the LLM.
+    """
+    prepared = await prepare_h3_submission(shot_id, svc, options)
+    shot, latest_shot, images = prepared.shot, prepared.latest_shot, prepared.images
+    job = create_job(
+        pipeline_id="h3_ref2va",
+        asset_kind="productions",
+        name=prepared.name,
+        notes=prepared.notes,
+        params=prepared.params,
         project_id=shot.project_id,
     )
 
@@ -2614,6 +2652,104 @@ async def submit_shot_endpoint(
     save_shot(submitted)
     shot = submitted
     return shot
+
+
+# ---------------------------------------------------------------------------
+# H3 in the batch: the same preflight runs when staged and again when sent.
+# ---------------------------------------------------------------------------
+
+import contextvars
+
+# The service the batch guard should use; a send copies the caller's context.
+batch_director_service: contextvars.ContextVar[DirectorService | None] = contextvars.ContextVar(
+    "batch_director_service", default=None
+)
+# What the guard saw, so commit can detect an edit made while the job was reserved.
+_h3_guard_snapshots: dict[str, Shot] = {}
+
+
+def _batch_service() -> DirectorService:
+    return batch_director_service.get() or DirectorService(plan_provider=DirectorLLMPlanProvider())
+
+
+async def stage_h3_shot(
+    shot_id: str,
+    svc: DirectorService,
+    options: H3SubmitOptions | None = None,
+    *,
+    redo_of: str | None = None,
+):
+    """Run the full H3 preflight and save the result as a draft job."""
+    from ..core.jobs.batch import stage_job
+
+    prepared = await prepare_h3_submission(shot_id, svc, options)
+    return await stage_job(
+        kind="h3",
+        project_id=prepared.shot.project_id,
+        pipeline_id="h3_ref2va",
+        asset_kind="productions",
+        name=prepared.name,
+        notes=prepared.notes,
+        params=prepared.params,
+        images=prepared.images,
+        target_id=prepared.shot.id,
+        guard_fingerprint=prepared.fingerprint(),
+        options=options.model_dump(exclude_none=True) if options else {},
+        redo_of=redo_of,
+    )
+
+
+async def _h3_batch_guard(job) -> str:
+    shot_id = str((job.params or {}).get("shot_id") or (job.staged.target_id if job.staged else ""))
+    options = H3SubmitOptions(**(job.staged.options if job.staged else {}))
+    prepared = await prepare_h3_submission(shot_id, _batch_service(), options)
+    _h3_guard_snapshots[job.id] = prepared.latest_shot
+    return prepared.fingerprint()
+
+
+async def _h3_batch_commit(job) -> None:
+    from ..core.jobs import cancel_job
+
+    seen = _h3_guard_snapshots.pop(job.id, None)
+    shot = load_shot(job.project_id, str(job.params["shot_id"]))
+    if shot is None or (seen is not None and shot != seen):
+        await cancel_job(job.id)
+        raise ValueError("Shot changed during submission; the job was cancelled")
+    try:
+        shot = apply_transition(shot, "submit_h3")
+    except ValueError:
+        await cancel_job(job.id)
+        raise
+    save_shot(shot.model_copy(update={"h3_job_id": job.id, "blocked_reasons": []}))
+
+
+async def _h3_redo(original, request):
+    """Redo an H3 video: optional notes revise the prompt, then the full preflight stages it."""
+    shot_id = str((original.params or {}).get("shot_id") or "")
+    if not shot_id:
+        raise ValueError("This H3 job is not linked to a shot")
+    svc = _batch_service()
+    revision = "\n\n".join(
+        part for part in (request.notes.strip(), (request.prompt or "").strip()) if part
+    )
+    if revision:
+        await svc.write_prompts_after_layout(shot_id, revision_request=revision)
+    options = H3SubmitOptions(
+        h3_provider=(original.params or {}).get("h3_provider"),
+        width=(original.params or {}).get("width"),
+        height=(original.params or {}).get("height"),
+    )
+    return await stage_h3_shot(shot_id, svc, options, redo_of=original.id)
+
+
+def _register_h3_batch_kind() -> None:
+    from ..core.jobs.batch import BatchKind, register_kind, register_redo
+
+    register_kind(BatchKind(kind="h3", guard=_h3_batch_guard, commit=_h3_batch_commit))
+    register_redo(["h3_ref2va"], _h3_redo)
+
+
+_register_h3_batch_kind()
 
 
 class DeleteProjectBody(BaseModel):

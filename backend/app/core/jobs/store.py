@@ -42,6 +42,7 @@ def create_job(
     seed: int | None = None,
     fixed_seed: bool = False,
     project_id: str | None = None,
+    status: JobStatus = JobStatus.queued,
 ) -> JobRecord:
     job_id = new_job_id()
     pid = (project_id or None) or None
@@ -56,7 +57,7 @@ def create_job(
         id=job_id,
         pipeline_id=pipeline_id,
         asset_kind=asset_kind,
-        status=JobStatus.queued,
+        status=status,
         name=name.strip(),
         notes=notes or "",
         params=params or {},
@@ -129,6 +130,40 @@ def list_jobs(
         if limit is not None and len(items) >= limit:
             break
     return items
+
+
+def list_drafts(project_id: str) -> list[JobRecord]:
+    """Draft (staged, unsent) jobs of one project, oldest first."""
+    drafts = [
+        job
+        for job in list_jobs(limit=None, project_id=project_id)
+        if job.status == JobStatus.draft
+    ]
+    return sorted(drafts, key=lambda job: job.created_at)
+
+
+def delete_job(job_id: str) -> bool:
+    """Remove a job folder. Callers must only use this for drafts."""
+    import shutil
+
+    d = find_job_dir(job_id)
+    if d is None:
+        return False
+    shutil.rmtree(d, ignore_errors=True)
+    return True
+
+
+def load_input_files(job_id: str) -> dict[str, tuple[str, bytes]]:
+    """Read a job's saved inputs back as the runner's `images` mapping."""
+    directory = find_job_dir(job_id)
+    images: dict[str, tuple[str, bytes]] = {}
+    if directory is not None:
+        inputs = directory / "inputs"
+        if inputs.is_dir():
+            for path in sorted(inputs.iterdir()):
+                if path.is_file():
+                    images[path.stem] = (path.name, path.read_bytes())
+    return images
 
 
 def save_input_file(

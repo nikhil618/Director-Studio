@@ -4375,3 +4375,59 @@ async def test_ollama_chat_response_passes_native_tools_and_json_schema(monkeypa
         "num_gpu": 999,
         "num_predict": 4_096,
     }
+
+
+@pytest.mark.asyncio
+async def test_actor_approval_stages_in_batch_mode_and_keeps_the_confirmation_rule(tmp_projects_dir, monkeypatch):
+    import app.agents.director.chat as chat_module
+    from app.config import settings
+    from app.core.jobs import batch, list_drafts, load_job
+    from app.agents.director.tool_handlers.actor import _load_proposal, _save_proposal
+
+    monkeypatch.setattr(settings, "batch_mode_default", True)
+    project = create_project("Batch casting", "A detective enters.")
+    started = []
+    monkeypatch.setattr(chat_module, "start_pipeline_job", lambda *a, **k: started.append(a))
+    actions = []
+    await _run_tools(
+        project_id=project.id,
+        tools=[{"name": "queue_actor_design", "args": {
+            "name": "Mara", "description": "A tired detective.",
+            "generation_prompt": "Create one full-body character design.",
+        }}],
+        svc=object(), actions=actions, user_feedback="design an actor",
+    )
+    proposal_id = actions[0].split(":", 1)[1]
+
+    # The approval rule is unchanged: the same message that asked cannot approve.
+    rejected, _ = await _run_tools(
+        project_id=project.id,
+        tools=[{"name": "confirm_actor_design", "args": {"proposal_id": proposal_id}}],
+        svc=object(), actions=[], user_feedback="确认，但改成红衣服",
+    )
+    assert "requires an unqualified confirmation" in rejected[0]
+    assert list_drafts(project.id) == []
+
+    result = await chat_module.handle_chat(
+        project_id=project.id, message="Approve", svc=object(),
+        actor_review=chat_module.ActorReview(action="approve", proposal_id=proposal_id),
+    )
+    assert started == []
+    drafts = list_drafts(project.id)
+    assert len(drafts) == 1 and drafts[0].staged.kind == "actor"
+    assert drafts[0].params["generation_prompt"] == "Create one full-body character design."
+    assert result.actions == [f"stage_actor_design:{drafts[0].id}"]
+    assert "Nothing was sent to the GPU" in result.reply
+    assert _load_proposal(project.id)["state"] == "staged"
+
+    # The guard passes for the untouched proposal and refuses an edited one.
+    from app.agents.director.batch_kinds import actor_guard
+    assert await actor_guard(drafts[0]) == drafts[0].staged.guard_fingerprint
+    proposal = _load_proposal(project.id)
+    proposal["args"]["generation_prompt"] = "something else"
+    _save_proposal(project.id, proposal)
+    assert await actor_guard(load_job(drafts[0].id)) != drafts[0].staged.guard_fingerprint
+
+    # Removing the draft releases the proposal instead of leaving it "staged".
+    batch.discard_draft(drafts[0].id)
+    assert _load_proposal(project.id)["state"] == "discarded"

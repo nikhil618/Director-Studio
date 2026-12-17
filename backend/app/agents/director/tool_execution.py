@@ -180,6 +180,19 @@ async def execute_tools(
                 actions.append(f"inspect_asset:{args['asset_id']}:{args['file_key']}")
                 notes.append(f"Inspected {args['asset_id']}/{args['file_key']}: {observation['description']}")
                 continue
+            from .tool_handlers.batch import handle_batch_tool, staged_note
+            if await handle_batch_tool(
+                name=name,
+                args=args,
+                project_id=project_id,
+                svc=svc,
+                actions=actions,
+                notes=notes,
+                result_payloads=result_payloads,
+                user_feedback=user_feedback,
+                previous_assistant=previous_assistant,
+            ):
+                continue
             if await handle_library_tool(
                 name=name,
                 args=args,
@@ -241,6 +254,10 @@ async def execute_tools(
                 on_progress=on_progress,
                 refresh_shots=refresh_shots,
             ):
+                if name in {"queue_ref_frame", "ref_frame", "revise_ref_frame"}:
+                    from ...core.jobs.batch import batch_mode_enabled
+                    if batch_mode_enabled(project_id):
+                        notes.append(staged_note(project_id))
                 if result_payloads and result_payloads[-1].get("concludes_turn") is True:
                     break
                 continue

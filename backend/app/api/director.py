@@ -244,6 +244,9 @@ async def vram_status() -> dict:
             for m in ollama_loaded
         ],
         "queue_waiters": getattr(orch, "_waiters", 0),
+        "gpu_shared": bool(getattr(
+            getattr(provider, "lifecycle", None), "uses_local_gpu", True
+        )),
         "chat_locked": bool(reservations) and getattr(
             getattr(provider, "lifecycle", None), "uses_local_gpu", True
         ),

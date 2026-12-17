@@ -6,6 +6,7 @@ import {
   type Shot,
 } from "../../shared/api/types";
 import { isDisplayableLayout, isRetiredLayout } from "../../shared/layoutReferenceStatus";
+import { RedoButton } from "../batch/RedoButton";
 
 interface LayoutReferenceListProps {
   shot: Shot;
@@ -21,6 +22,7 @@ function isTerminalJobFailure(layout: LayoutReference): boolean {
 function reviewLabel(status: LayoutReviewStatus | null, layout: LayoutReference): string {
   if (layout.job_status === "failed") return "generation failed";
   if (layout.job_status === "cancelled") return "generation cancelled";
+  if (layout.job_status === "draft") return "staged in batch";
   if (layout.superseded_by) return "previous";
   if (status === "reject") return "not used";
   if (layout.asset_id) return "available";
@@ -30,7 +32,7 @@ function reviewLabel(status: LayoutReviewStatus | null, layout: LayoutReference)
 
 function shouldDefaultExpand(layout: LayoutReference): boolean {
   if (isTerminalJobFailure(layout)) return true;
-  if (layout.job_status === "queued" || layout.job_status === "running") return true;
+  if (layout.job_status === "draft" || layout.job_status === "queued" || layout.job_status === "running") return true;
   return !layout.review_status
     || layout.review_status === "pending_review"
     || layout.review_status === "usable_with_repair";
@@ -93,7 +95,9 @@ function LayoutReferenceCard({
                   ? layout.job_status === "cancelled"
                     ? "Reference generation cancelled"
                     : "Reference generation failed"
-                  : layout.job_id ? "Generating reference frame" : "No reference frame yet"}
+                  : layout.job_status === "draft"
+                    ? "Staged in the batch — generates when the batch is sent"
+                    : layout.job_id ? "Generating reference frame" : "No reference frame yet"}
               </div>
             )}
             <p className="layout-reference-state">{layout.state_description || "No state description provided."}</p>
@@ -109,6 +113,9 @@ function LayoutReferenceCard({
                   ? "Layout generation was cancelled. Add a new reference frame to try again."
                   : "Layout generation failed. Add a new reference frame to try again.")}
               </p>
+            ) : null}
+            {layout.job_id && (layout.asset_id || terminalJobFailure) ? (
+              <RedoButton jobId={layout.job_id} projectId={shot.project_id} />
             ) : null}
             {layout.review_feedback ? <p className="layout-feedback">{layout.review_feedback}</p> : null}
             {layout.feedback_source === "director_chat" ? (

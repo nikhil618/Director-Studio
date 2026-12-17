@@ -273,6 +273,8 @@ class Project(BaseModel):
     workspace_default_resolution: str | None = None
     music_master: ProjectMusicMaster | None = None
     asset_coverage_review: AssetCoverageReview | None = None
+    # None follows settings.batch_mode_default.
+    batch_mode: bool | None = None
 
 
 class AgentContext(BaseModel):

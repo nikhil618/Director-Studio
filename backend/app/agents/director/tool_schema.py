@@ -658,6 +658,31 @@ DIRECTOR_TOOL_SCHEMAS: list[dict[str, Any]] = [
 ]
 
 
+BATCH_TOOLS = [
+    function_tool(
+        "list_batch",
+        "List the jobs staged in this project's batch (Layouts, Actor designs, H3 videos and "
+        "others). Staged jobs have not been sent to the GPU. Shows stale drafts whose inputs "
+        "changed after staging, the last send's results, and whether the GPU is online.",
+    ),
+    function_tool(
+        "send_batch",
+        "Send staged jobs to the GPU. Only when the user explicitly asks to send, run or "
+        "start the batch now. Checks that the GPU is online first and re-runs every job's "
+        "guard rails; stale jobs are skipped. Omit job_ids to send all drafts. Never waits "
+        "for the results.",
+        {
+            "job_ids": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Exact draft Job IDs from list_batch; omit for all.",
+            },
+        },
+    ),
+]
+BATCH_TOOL_NAMES = frozenset({"list_batch", "send_batch"})
+
+
 TASK_CONTEXT_TOOLS = [
     function_tool("set_task_context", "Change your temporary view to overview or one Shot's prompt evidence. "
         "Return to overview to discover other authorized actions. Does not change permissions, records or budgets.",
@@ -719,6 +744,10 @@ def director_tool_schemas(
     tools = grounded_tools
     if settings.gpt_bridge_configured:
         tools.append(GPT_REF_FRAME_TOOL)
+    from ...core.jobs.batch import batch_mode_enabled
+
+    if batch_mode_enabled(project.id):
+        tools.extend(BATCH_TOOLS)
     return tools
 
 

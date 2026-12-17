@@ -16,6 +16,7 @@ export interface H3Profiles {
 }
 
 export type JobStatus =
+  | "draft"
   | "queued"
   | "uploading"
   | "running"
