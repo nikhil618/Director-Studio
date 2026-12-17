@@ -113,6 +113,8 @@ class VramOrchestrator:
         self._generation_reservations: dict[str, GenerationReservation] = {}
         self.last_comfy_free: dict | None = None
         self.last_comfy_free_error: str | None = None
+        # Active batch sends: keep Comfy models loaded between their jobs.
+        self._batch_holds: int = 0
 
     def _generation_snapshot_unlocked(self) -> list[GenerationReservation]:
         return sorted(
@@ -209,6 +211,23 @@ class VramOrchestrator:
         async with self._cv:
             if self._idle_task is asyncio.current_task() and self.owner is None:
                 logger.info("ComfyUI idle timeout reached after %ss", seconds)
+                await self._free_comfy_locked()
+
+    async def hold_comfy_models(self) -> None:
+        """A batch send starts: keep models loaded between its jobs, even after a failure."""
+        async with self._cv:
+            self._batch_holds += 1
+
+    async def release_comfy_hold(self) -> None:
+        """A batch send ends: hand residency back to the configured policy."""
+        async with self._cv:
+            self._batch_holds = max(0, self._batch_holds - 1)
+            if (
+                self._batch_holds == 0
+                and not settings.comfy_keep_models_loaded
+                and self.owner is None
+                and self._idle_task is not None
+            ):
                 await self._free_comfy_locked()
 
     async def close(self) -> None:
@@ -361,7 +380,9 @@ class VramOrchestrator:
             if self.owner != "comfy" or self.comfy_pipeline != pipeline_id:
                 return
             try:
-                if settings.comfy_keep_models_loaded and terminal_status == "succeeded":
+                if self._batch_holds > 0 or (
+                    settings.comfy_keep_models_loaded and terminal_status == "succeeded"
+                ):
                     seconds = settings.comfy_idle_timeout_sec
                     self._idle_task = asyncio.create_task(self._expire_comfy(seconds))
                     logger.info("Keeping ComfyUI models loaded for up to %ss idle", seconds)

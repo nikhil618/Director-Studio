@@ -32,6 +32,9 @@ import { ShotMaterialEditor } from "../director/ShotMaterialEditor";
 import { VideoContextPanel } from "../director/VideoContextPanel";
 import { getVideoContextStatus } from "../director/api";
 import { ManagedRunControls } from "./ManagedRunControls";
+import { BatchTray } from "../batch/BatchTray";
+import { RedoButton } from "../batch/RedoButton";
+import { announceBatchChanged, stageShot } from "../batch/api";
 import { H3_PROVIDER_LABELS, initialH3Provider, telaShotIssue } from "./h3Providers";
 import { fetchH3Profiles } from "../../shared/api/client";
 import type { H3ActiveProfile } from "../../shared/api/types";
@@ -443,6 +446,32 @@ export function ProductionPage({
     }
   };
 
+  const onAddToBatch = async () => {
+    if (!selected || !projectId || jobActive) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const resolution =
+        h3Provider === "minimax" || continuesPrevious || resolutionPreset === "auto"
+          ? undefined
+          : localResolutions.find((preset) => preset.id === resolutionPreset);
+      await stageShot(projectId, {
+        kind: "h3",
+        shot_id: selected.id,
+        options: {
+          h3_provider: h3Provider,
+          ...(resolution ? { width: resolution.width, height: resolution.height } : {}),
+        },
+      });
+      announceBatchChanged(projectId);
+      await loadProject(projectId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onCancelJob = async () => {
     if (!selected?.h3_job_id) return;
     setError(null);
@@ -520,6 +549,11 @@ export function ProductionPage({
   const jobActive = h3Job ? ACTIVE.includes(h3Job.status) : false;
   const providerIssue = h3Provider === "tela" ? telaShotIssue(selected, h3ProviderStatus) : null;
   // No Gate-2 approve: ready when refs + six-section prompt exist and not mid-run
+  const shotTitles = useMemo(
+    () => Object.fromEntries(shots.map((shot) => [shot.id, shot.title])),
+    [shots],
+  );
+
   const canSubmit =
     !!selected &&
     !jobActive &&
@@ -615,6 +649,8 @@ export function ProductionPage({
           provider={h3Provider} presets={localResolutions}
           onStateChange={setManagedActive}
           onProjectChanged={() => { void loadProject(projectId); }} /> : null}
+        {projectId ? <BatchTray projectId={projectId} shotTitles={shotTitles}
+          onChanged={() => { void loadProject(projectId); }} /> : null}
 
         {!projectId ? (
           <p className="mobile-production-empty">Select a project to review its shots.</p>
@@ -815,6 +851,8 @@ export function ProductionPage({
         provider={h3Provider} presets={localResolutions}
         onStateChange={setManagedActive}
         onProjectChanged={() => { void loadProject(projectId); }} /> : null}
+      {projectId ? <BatchTray projectId={projectId} shotTitles={shotTitles}
+        onChanged={() => { void loadProject(projectId); }} /> : null}
 
       <div className="split-layout production-split">
         <aside className="split-side">
@@ -1164,6 +1202,11 @@ export function ProductionPage({
                         {h3Job.error ? (
                           <div className="banner error">{h3Job.error}</div>
                         ) : null}
+                        {projectId && ["succeeded", "failed", "cancelled"].includes(h3Job.status) ? (
+                          <RedoButton jobId={h3Job.id} projectId={projectId}
+                            disabled={busy || managedActive}
+                            onStaged={() => { void loadProject(projectId); }} />
+                        ) : null}
                         {h3Job.outputs?.video?.url || h3Job.outputs?.master?.url ? (
                           <video
                             className="h3-preview"
@@ -1189,6 +1232,15 @@ export function ProductionPage({
                         onClick={onSubmit}
                       >
                         {jobActive ? "H3 running…" : "Submit H3"}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        disabled={busy || !canSubmit || jobActive || managedActive}
+                        title="Run the H3 checks now and send it later with the rest of the batch"
+                        onClick={onAddToBatch}
+                      >
+                        Add to batch
                       </button>
                       {jobActive ? (
                         <button

@@ -3285,3 +3285,116 @@ def test_patch_shot_rejects_music_segment_outside_mv(client, api_env):
 def test_get_shot_404(client):
     r = client.get("/api/shots/sht_missing00000")
     assert r.status_code == 404
+
+
+def _approved_submittable_shot(api_env):
+    _seed_layout(api_env["library"])
+    _seed_actor(api_env["library"])
+    project = create_project("P", "script")
+    shot = Shot(
+        id="sht_batch0000001",
+        project_id=project.id,
+        scene_id="sc01",
+        title="Cafe",
+        script_beat="walk in",
+        duration_s=8.0,
+        status=ShotStatus.needs_review,
+        refs=[
+            ShotRef(role=RefRole.layout_ref_frame, asset_id="lay_testlayout01", picture_index=1),
+            ShotRef(role=RefRole.actor, asset_id="act_testactor01", picture_index=2),
+        ],
+        prompt_sections=PromptSections(
+            subject_definitions="subject; <Picture 2> controls the shot composition",
+            summary="summary",
+            retention_analysis="retention",
+            detailed_description='Actor (S1) says <d>[English] Hello</d> and walks in.',
+            overall_soundscape="sound",
+            non_diegetic_music="music",
+        ),
+        dialogue=["Hello"],
+        layout_asset_id="lay_testlayout01",
+        layout_review_status="approved",
+    )
+    shot = shot.model_copy(update={"meta": _fresh_layout_prompt_meta(shot)})
+    from test_director_dialogue_attribution import certify_test_shot
+    project.shot_ids = [shot.id]
+    save_project(project)
+    shot = certify_test_shot(project, shot, "Actor")
+    save_shot(shot)
+    return project, shot
+
+
+@pytest.mark.parametrize("edit_after_staging", [False, True])
+def test_h3_batch_stages_with_preflight_and_rechecks_at_send(client, api_env, monkeypatch, edit_after_staging):
+    import asyncio
+
+    import app.api.projects as projects_api
+    from app.core.jobs import batch, list_drafts, load_job
+    from app.core.schemas import JobStatus
+
+    project, shot = _approved_submittable_shot(api_env)
+    assert client.post(f"/api/shots/{shot.id}/approve").status_code == 200
+    monkeypatch.setattr(projects_api.settings, "h3_minimax_api_key", "test-key")
+    started = []
+    monkeypatch.setattr(projects_api, "start_pipeline_job", lambda *a, **k: started.append(a))
+
+    staged = client.post(
+        f"/api/projects/{project.id}/batch/stage",
+        json={"kind": "h3", "shot_id": shot.id,
+              "options": {"h3_provider": "minimax", "width": 1280, "height": 704}},
+    )
+    assert staged.status_code == 200, staged.text
+    job = staged.json()["job"]
+    assert job["status"] == "draft" and job["staged"]["kind"] == "h3"
+    assert job["params"]["width"] == 1280
+    assert started == []
+    assert load_shot(project.id, shot.id).status == ShotStatus.approved
+    assert load_shot(project.id, shot.id).h3_job_id is None
+
+    # A preflight failure at staging time is reported and nothing is staged.
+    monkeypatch.setattr(projects_api.settings, "h3_minimax_api_key", None)
+    refused = client.post(f"/api/projects/{project.id}/batch/stage",
+                          json={"kind": "h3", "shot_id": shot.id, "options": {"h3_provider": "minimax"}})
+    assert refused.status_code == 400 and "API key" in refused.text
+    assert [d.id for d in list_drafts(project.id)] == [job["id"]]
+    monkeypatch.setattr(projects_api.settings, "h3_minimax_api_key", "test-key")
+
+    if edit_after_staging:
+        current = load_shot(project.id, shot.id)
+        save_shot(current.model_copy(update={"duration_s": 6.0}))
+
+    dispatched = []
+
+    async def dispatch(draft):
+        current = load_job(draft.id)
+        current.status = JobStatus.queued
+        from app.core.jobs import save_job
+        save_job(current)
+        dispatched.append(draft.id)
+        return current
+
+    async def still_running(job_id):
+        return load_job(job_id)
+
+    monkeypatch.setattr(batch, "dispatch_pipeline_job", dispatch)
+    monkeypatch.setattr(batch, "await_pipeline_job", still_running)
+
+    async def send():
+        run = await batch.send_batch(project.id)
+        await batch.wait_for_run(run.run_id)
+        return batch.latest_run(project.id)
+
+    run = asyncio.run(send())
+    item = run.items[0]
+    if edit_after_staging:
+        assert item.result == "skipped_stale", item
+        assert dispatched == []
+        assert load_job(job["id"]).status == JobStatus.draft
+        assert load_job(job["id"]).staged.stale_reason
+        assert load_shot(project.id, shot.id).h3_job_id is None
+        return
+    assert item.result == "sent", item
+    assert dispatched == [job["id"]]
+    submitted = load_shot(project.id, shot.id)
+    assert submitted.status == ShotStatus.queued
+    assert submitted.h3_job_id == job["id"]

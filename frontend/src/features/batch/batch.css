@@ -1,0 +1,31 @@
+.batch-tray { display: grid; gap: 0.5rem; margin: 0 0 0.75rem; padding: 0.55rem 0.7rem; border: 1px solid var(--border, #c9beb3); border-radius: 10px; background: color-mix(in srgb, var(--panel, #f7f1e9) 88%, #fff); font-size: 0.85rem; }
+.batch-tray-off { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; color: var(--muted, #5c5149); }
+.batch-tray-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.batch-tray-toggle { display: inline-flex; align-items: center; gap: 0.45rem; min-width: 0; padding: 0.2rem 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.batch-tray-toggle:focus-visible { outline: 2px solid #8c6958; outline-offset: 2px; }
+.batch-gpu-dot { flex: 0 0 auto; width: 0.6rem; height: 0.6rem; border-radius: 999px; background: #b7aa9d; }
+.batch-gpu-dot.online { background: #4f9a6e; }
+.batch-gpu-dot.offline { background: #c95f55; }
+.batch-tray-body { display: grid; gap: 0.6rem; }
+.batch-gpu { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; }
+.batch-endpoint { display: inline-flex; align-items: center; gap: 0.35rem; overflow-wrap: anywhere; }
+.batch-endpoint.offline { color: var(--danger, #743a34); }
+.batch-list { display: grid; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
+.batch-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.6rem; padding: 0.35rem 0; border-top: 1px solid var(--border, #c9beb3); }
+.batch-list li.stale .batch-name, .batch-list li.result-skipped_stale .batch-name { text-decoration: line-through; opacity: 0.7; }
+.batch-kind { padding: 0.05rem 0.4rem; border-radius: 6px; background: var(--border, #e3d9cf); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
+.batch-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.batch-result { font-weight: 600; }
+.batch-list li.result-failed .batch-result, .batch-list li.result-skipped_stale .batch-result { color: var(--danger, #743a34); }
+.batch-list li.result-succeeded .batch-result { color: #3f7c58; }
+.batch-stale { flex: 1 1 100%; color: var(--danger, #743a34); font-size: 0.78rem; }
+.batch-error { margin: 0; }
+.batch-tray .banner.warn { padding: 0.45rem 0.6rem; border-radius: 8px; background: #f6e7c4; color: #5f4510; }
+.batch-mode { display: flex; align-items: center; gap: 0.45rem; color: var(--muted, #5c5149); }
+.redo { display: inline-grid; gap: 0.4rem; }
+.redo-popover { display: grid; gap: 0.5rem; width: min(420px, 100%); padding: 0.65rem; border: 1px solid var(--border, #c9beb3); border-radius: 10px; background: var(--panel, #f7f1e9); }
+.redo-popover label { display: grid; gap: 0.25rem; font-size: 0.82rem; }
+.redo-popover textarea { width: 100%; font: inherit; }
+.redo-popover .redo-check { display: flex; align-items: center; gap: 0.4rem; }
+.redo-actions { display: flex; gap: 0.45rem; }
+.redo-message { margin: 0; }

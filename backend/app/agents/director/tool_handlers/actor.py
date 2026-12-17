@@ -52,6 +52,12 @@ def actor_review_text(project_id: str, proposal_id: str) -> str | None:
     return "\n\n".join(lines)
 
 
+def runtime_list_drafts(project_id: str) -> list:
+    from ....core.jobs import list_drafts
+
+    return list_drafts(project_id)
+
+
 def _confirms_actor_proposal(message: str) -> bool:
     # Approval must be an unqualified reply, not a sentence changing the design.
     return bool(re.fullmatch(
@@ -165,22 +171,60 @@ async def handle_actor_tool(
                 "Configure the local ChatGPT Bridge before generating a GPT Actor design",
             )
         pipeline_id = "gpt_actor" if provider == "gpt" else "actor"
+        actor_params = {
+            "description": description,
+            "body_description": proposed_args["body_description"],
+            "hair_description": proposed_args["hair_description"],
+            "wardrobe_description": proposed_args["wardrobe_description"],
+            "generation_prompt": generation_prompt,
+            "has_actor_ref": False,
+            "has_wardrobe_ref": False,
+            "mode": "text",
+            "provider": provider,
+        }
+        from ....core.jobs import batch as batch_jobs
+
+        if batch_jobs.batch_mode_enabled(project_id):
+            # Approval stages the design; it generates when the user sends the batch.
+            staged = await batch_jobs.stage_job(
+                kind="actor",
+                project_id=project_id,
+                pipeline_id=pipeline_id,
+                asset_kind="actors",
+                name=actor_name,
+                notes=description,
+                params=actor_params,
+                images={},
+                target_id=pending["id"],
+                guard_fingerprint="",
+            )
+            pending["state"] = "staged"
+            pending["job_id"] = staged.id
+            _save_proposal(project_id, pending)
+            await batch_jobs.seal_fingerprint(staged)
+            draft_count = len(runtime_list_drafts(project_id))
+            actions.append(f"stage_actor_design:{staged.id}")
+            if result_payloads is not None:
+                result_payloads.append({
+                    "ok": True,
+                    "staged": True,
+                    "provider": provider,
+                    "job_id": staged.id,
+                    "batch_size": draft_count,
+                })
+            notes.append(
+                f"Actor design for {actor_name} is staged in the batch as job {staged.id} "
+                f"({draft_count} job(s) waiting). Nothing was sent to the GPU. It will generate "
+                "when the user sends the batch; review it then and say 'Save this image' to keep it."
+            )
+            return True
+
         job = runtime.create_job(
             pipeline_id=pipeline_id,
             asset_kind="actors",
             name=actor_name,
             notes=description,
-            params={
-                "description": description,
-                "body_description": proposed_args["body_description"],
-                "hair_description": proposed_args["hair_description"],
-                "wardrobe_description": proposed_args["wardrobe_description"],
-                "generation_prompt": generation_prompt,
-                "has_actor_ref": False,
-                "has_wardrobe_ref": False,
-                "mode": "text",
-                "provider": provider,
-            },
+            params=actor_params,
             project_id=project_id,
         )
         pending["state"] = "confirmed"

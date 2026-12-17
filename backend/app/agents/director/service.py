@@ -1259,6 +1259,7 @@ class DirectorService:
         # The compatibility action remains single-flight. Explicit Layout briefs
         # use queue_reference_frame directly and may intentionally create siblings.
         active_ref_frame_statuses = {
+            JobStatus.draft,
             JobStatus.queued,
             JobStatus.uploading,
             JobStatus.running,
@@ -1295,14 +1296,25 @@ class DirectorService:
         brief: LayoutBrief | None = None,
         force: bool = False,
         directing_request: str = "",
+        stage: bool | None = None,
+        redo_of: str | None = None,
     ) -> Shot:
-        """Queue one Layout whose activation mode is applied after success."""
+        """Queue one Layout whose activation mode is applied after success.
+
+        With ``stage=True`` the visual direction still runs now, but the job is
+        saved as a batch draft and sent later with the rest of the batch.
+        ``stage=None`` follows the project's batch mode.
+        """
         shot = _find_shot(shot_id)
         if shot is None:
             raise ValueError(f"shot not found: {shot_id}")
         project = load_project(shot.project_id)
         if project is None:
             raise ValueError(f"project not found: {shot.project_id}")
+        if stage is None:
+            from ...core.jobs.batch import batch_mode_enabled
+
+            stage = batch_mode_enabled(project.id)
         if shot.status in {ShotStatus.queued, ShotStatus.running}:
             raise ValueError(f"shot {shot.id} has an active H3 job")
 
@@ -1419,49 +1431,68 @@ class DirectorService:
         source_payload = [
             source.model_dump(mode="json") for source in effective_brief.source_refs
         ]
-        job = create_job(
-            pipeline_id="qwen21_layout",
-            asset_kind="layouts",
-            name=f"layout:{shot.title}",
-            notes=shot.script_beat,
-            params={
-                "description": direction.compiled_prompt,
-                "compiled_prompt": direction.compiled_prompt,
-                "visual_director_model": model,
-                "visual_brief": direction.brief.model_dump(),
-                "visual_project_script": project.script_text,
-                "visual_project_script_hash": _script_hash(project.script_text),
-                "visual_directing_request": directing_request,
-                "selected_refs": direction.selected_refs,
-                "vision_input_captions": direction.vision_input_captions,
-                "review_image_used": direction.review_image_used,
-                "review_feedback": direction.review_feedback,
-                "previous_layout_asset_id": (
-                    shot.layout_asset_id if direction.review_image_used else ""
-                ),
-                "shot_id": shot.id,
-                "project_id": project.id,
-                "layout_ref_id": layout_ref_id,
-                **(
-                    {"compatibility_primary_layout_id": layout_ref_id}
-                    if compatibility_request
-                    else {}
-                ),
-                "layout_brief": effective_brief.model_dump(mode="json"),
-                "layout_source_refs": source_payload,
-                "source_asset_ids": [
-                    source.asset_id for source in effective_brief.source_refs
-                ],
-                "image_keys": list(images),
-                "ref_labels": ref_labels,
-                "aspect_ratio": _reference_frame_aspect_ratio(project),
-                "comfy_base_url": settings.qwen_image_21_comfy_base_url or settings.comfy_base_url,
-                "output_prefix": (
-                    f"director-studio/{project.id}/{shot.id}/ref_frame/{layout_ref_id}"
-                ),
-            },
-            project_id=project.id,
-        )
+        layout_params = {
+            "description": direction.compiled_prompt,
+            "compiled_prompt": direction.compiled_prompt,
+            "visual_director_model": model,
+            "visual_brief": direction.brief.model_dump(),
+            "visual_project_script": project.script_text,
+            "visual_project_script_hash": _script_hash(project.script_text),
+            "visual_directing_request": directing_request,
+            "selected_refs": direction.selected_refs,
+            "vision_input_captions": direction.vision_input_captions,
+            "review_image_used": direction.review_image_used,
+            "review_feedback": direction.review_feedback,
+            "previous_layout_asset_id": (
+                shot.layout_asset_id if direction.review_image_used else ""
+            ),
+            "shot_id": shot.id,
+            "project_id": project.id,
+            "layout_ref_id": layout_ref_id,
+            **(
+                {"compatibility_primary_layout_id": layout_ref_id}
+                if compatibility_request
+                else {}
+            ),
+            "layout_brief": effective_brief.model_dump(mode="json"),
+            "layout_source_refs": source_payload,
+            "source_asset_ids": [
+                source.asset_id for source in effective_brief.source_refs
+            ],
+            "image_keys": list(images),
+            "ref_labels": ref_labels,
+            "aspect_ratio": _reference_frame_aspect_ratio(project),
+            "comfy_base_url": settings.qwen_image_21_comfy_base_url or settings.comfy_base_url,
+            "output_prefix": (
+                f"director-studio/{project.id}/{shot.id}/ref_frame/{layout_ref_id}"
+            ),
+        }
+        if stage:
+            from ...core.jobs.batch import stage_job
+
+            job = await stage_job(
+                kind="layout",
+                project_id=project.id,
+                pipeline_id="qwen21_layout",
+                asset_kind="layouts",
+                name=f"layout:{shot.title}",
+                notes=shot.script_beat,
+                params=layout_params,
+                images=images,
+                target_id=shot.id,
+                guard_fingerprint="",
+                redo_of=redo_of,
+                replace_existing=False,
+            )
+        else:
+            job = create_job(
+                pipeline_id="qwen21_layout",
+                asset_kind="layouts",
+                name=f"layout:{shot.title}",
+                notes=shot.script_beat,
+                params=layout_params,
+                project_id=project.id,
+            )
         layout_ref = LayoutReference(
             id=layout_ref_id,
             job_id=job.id,
@@ -1478,7 +1509,7 @@ class DirectorService:
         updated = current.model_copy(
             update={
                 "layout_refs": [*current.layout_refs, layout_ref],
-                "status": ShotStatus.ref_frame_pending,
+                "status": current.status if stage else ShotStatus.ref_frame_pending,
                 "blocked_reasons": [],
             }
         )
@@ -1489,6 +1520,13 @@ class DirectorService:
             ),
         )
         save_shot(updated)
+
+        if stage:
+            from ...core.jobs.batch import seal_fingerprint
+
+            await seal_fingerprint(job)
+            logger.info("staged ref_frame job %s for shot %s Layout %s", job.id, shot.id, layout_ref_id)
+            return updated
 
         await start_pipeline_job(job, images=images)
         save_agent_context(

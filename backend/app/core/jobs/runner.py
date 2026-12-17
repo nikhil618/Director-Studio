@@ -177,17 +177,11 @@ async def _reserve_local_generation(
     return True
 
 
-async def start_pipeline_job(
+def _persist_job_inputs(
     job: JobRecord,
-    *,
-    images: dict[str, tuple[str, bytes]] | None = None,
+    images: dict[str, tuple[str, bytes]],
 ) -> JobRecord:
-    """
-    Persist input images and run the job's pipeline in the background.
-
-    `images` maps logical input names (e.g. "actor", "wardrobe") to (filename, bytes).
-    """
-    images = images or {}
+    """Save inputs, run the pipeline's submission preparation and output labels."""
     for kind, (filename, data) in images.items():
         store.save_input_file(job.id, kind, filename, data, project_id=job.project_id)
 
@@ -207,6 +201,14 @@ async def start_pipeline_job(
     )
     job = store.enrich_job_urls(job, labels=labels)
     store.save_job(job)
+    return job
+
+
+async def _launch_pipeline_job(
+    job: JobRecord,
+    images: dict[str, tuple[str, bytes]],
+) -> JobRecord:
+    pipeline = get_pipeline(job.pipeline_id)
     adapter = _execution_adapters.resolve(pipeline, job=job)
     reserved = await _reserve_local_generation(job, pipeline, adapter)
 
@@ -222,6 +224,54 @@ async def start_pipeline_job(
     _tasks[job.id] = task
     task.add_done_callback(lambda _t, jid=job.id: _tasks.pop(jid, None))
     return job
+
+
+async def start_pipeline_job(
+    job: JobRecord,
+    *,
+    images: dict[str, tuple[str, bytes]] | None = None,
+) -> JobRecord:
+    """
+    Persist input images and run the job's pipeline in the background.
+
+    `images` maps logical input names (e.g. "actor", "wardrobe") to (filename, bytes).
+    """
+    images = images or {}
+    job = _persist_job_inputs(job, images)
+    return await _launch_pipeline_job(job, images)
+
+
+async def stage_pipeline_job(
+    job: JobRecord,
+    *,
+    images: dict[str, tuple[str, bytes]] | None = None,
+) -> JobRecord:
+    """Persist a job as a draft: inputs saved, nothing reserved or sent."""
+    job.status = JobStatus.draft
+    job.error = None
+    return _persist_job_inputs(job, images or {})
+
+
+async def dispatch_pipeline_job(job: JobRecord) -> JobRecord:
+    """Send a staged draft to its provider using the inputs saved at staging."""
+    current = store.load_job(job.id) or job
+    if current.status != JobStatus.draft:
+        raise ValueError(f"job {job.id} is {current.status.value}, not a draft")
+    images = store.load_input_files(current.id)
+    current.status = JobStatus.queued
+    current.error = None
+    store.save_job(current)
+    return await _launch_pipeline_job(current, images)
+
+
+def comfy_endpoint_for(job: JobRecord) -> str | None:
+    """The ComfyUI URL a job will run on, or None when it uses another provider."""
+    pipeline = get_pipeline(job.pipeline_id)
+    adapter = _execution_adapters.resolve(pipeline, job=job)
+    if adapter.id not in LOCAL_COMFY_ADAPTER_IDS:
+        return None
+    endpoint = str((job.params or {}).get("comfy_base_url") or settings.comfy_base_url)
+    return endpoint.rstrip("/")
 
 
 async def await_pipeline_job(job_id: str) -> JobRecord | None:
@@ -323,14 +373,7 @@ async def _recover_interrupted_job(job: JobRecord) -> bool:
             logger.exception("shot_sync failed for interrupted external job %s", job.id)
         return False
 
-    directory = find_job_dir(job.id)
-    images: dict[str, tuple[str, bytes]] = {}
-    if directory is not None:
-        inputs = directory / "inputs"
-        if inputs.is_dir():
-            for path in sorted(inputs.iterdir()):
-                if path.is_file():
-                    images[path.stem] = (path.name, path.read_bytes())
+    images = store.load_input_files(job.id)
 
     job.status = JobStatus.queued
     job.error = None

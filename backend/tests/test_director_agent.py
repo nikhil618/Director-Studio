@@ -3148,3 +3148,55 @@ def test_save_load_agent_context(director_dirs):
     assert loaded.models_used == ["qwen-test"]
     path = director_dirs["projects"] / project.id / "agent" / "context.json"
     assert path.is_file()
+
+
+@pytest.mark.asyncio
+async def test_layout_staged_in_batch_mode_is_guarded_at_send(director_dirs, monkeypatch):
+    import app.agents.director.service as service_module
+    from app.agents.director.batch_kinds import layout_commit, layout_discard, layout_guard
+    from app.config import settings
+    from app.core.jobs import list_drafts, load_job
+    from app.core.schemas import JobStatus
+
+    monkeypatch.setattr(settings, "batch_mode_default", True)
+    svc, project, shot, sources = _make_layout_queue_fixture(director_dirs)
+    status_before = load_shot(project.id, shot.id).status
+    started = []
+    analyses = []
+
+    async def fake_analyze(*args, **kwargs):
+        analyses.append(kwargs)
+        return _visual_result()
+
+    monkeypatch.setattr(service_module, "start_pipeline_job", lambda *a, **k: started.append(a))
+    monkeypatch.setattr(service_module, "analyze_ref_frame", fake_analyze)
+    monkeypatch.setattr(service_module, "get_director_model", lambda: "qwen-test")
+
+    updated = await svc.queue_reference_frame(
+        shot.id, brief=LayoutBrief(purpose="entry", source_refs=[sources["scene"], sources["lu"]]),
+    )
+
+    # The LLM visual direction ran now; the GPU job did not.
+    assert len(analyses) == 1 and started == []
+    [draft] = list_drafts(project.id)
+    assert draft.staged.kind == "layout" and draft.staged.guard_fingerprint
+    layout = updated.layout_refs[-1]
+    assert layout.job_id == draft.id and layout.job_status == JobStatus.draft
+    assert updated.status == status_before
+
+    # Unchanged inputs pass the send-time guard.
+    assert await layout_guard(draft) == draft.staged.guard_fingerprint
+
+    # A script change after direction makes the draft stale.
+    project.script_text = project.script_text + " A new scene."
+    save_project(project)
+    with pytest.raises(ValueError, match="script changed"):
+        await layout_guard(load_job(draft.id))
+
+    await layout_commit(draft)
+    committed = load_shot(project.id, shot.id)
+    assert committed.status == ShotStatus.ref_frame_pending
+    assert committed.layout_refs[-1].job_status == JobStatus.queued
+
+    layout_discard(draft)
+    assert all(item.job_id != draft.id for item in load_shot(project.id, shot.id).layout_refs)

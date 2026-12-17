@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     comfy_keep_models_loaded: bool = False
     comfy_idle_timeout_sec: float = Field(default=1800, gt=0, allow_inf_nan=False)
     qwen_image_21_comfy_base_url: str = ""
+    # Director generation tools stage jobs in a project batch instead of sending
+    # them to the GPU at once. A project's own batch_mode overrides this default.
+    batch_mode_default: bool = True
     host: str = "127.0.0.1"
     port: int = 8790
 

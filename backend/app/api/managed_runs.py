@@ -163,12 +163,20 @@ async def get_managed_run(project_id: str) -> ManagedRunView | None:
     return _run_view(run) if run is not None else None
 
 
+def _refuse_during_batch(project_id: str) -> None:
+    from ..core.jobs.batch import active_batch
+
+    if active_batch(project_id) is not None:
+        raise HTTPException(409, "A batch is being sent; wait for it or stop it before starting a managed run")
+
+
 @router.post("/projects/{project_id}/managed-run/{run_id}/run", response_model=ManagedRunView)
 async def run_managed_selection(
     project_id: str,
     run_id: str,
     body: RunManagedRunBody,
 ) -> ManagedRunView:
+    _refuse_during_batch(project_id)
     try:
         run = run_selected(
             project_id,
@@ -190,6 +198,7 @@ async def start_managed_run(
     run_id: str,
     body: StartManagedRunBody,
 ) -> ManagedRunView:
+    _refuse_during_batch(project_id)
     try:
         saved = load_run(project_id, run_id)
         if saved is None:

@@ -43,6 +43,12 @@ def isolate_comfy_endpoint(monkeypatch):
     monkeypatch.setattr(settings, "comfy_transport", "auto")
 
 
+@pytest.fixture(autouse=True)
+def immediate_generation_by_default(monkeypatch):
+    """Existing tests exercise the immediate path; batch tests opt in explicitly."""
+    monkeypatch.setattr(settings, "batch_mode_default", False)
+
+
 @pytest.fixture
 def enable_reference_review(monkeypatch):
     """Stub only external visual inference; keep capture, validation and storage real."""

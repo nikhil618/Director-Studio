@@ -86,6 +86,16 @@ async def start_h3_video(project_id: str, shot_id: str, *, svc: Any,
             if not resolution_preset:
                 raise ValueError("One-off H3 resolution is required; inspect prior runs or ask the user")
             width, height = resolve_local_resolution(resolution_preset)
+            from ....core.jobs.batch import batch_mode_enabled
+            if batch_mode_enabled(project_id):
+                # The full H3 preflight runs now and again when the batch is sent.
+                from ....api.projects import H3SubmitOptions, stage_h3_shot
+                from ....core.jobs import list_drafts
+                staged = await stage_h3_shot(
+                    shot_id, svc, H3SubmitOptions(h3_provider="local", width=width, height=height)
+                )
+                return {"ok": True, "shot_id": shot_id, "job_id": staged.id, "staged": True,
+                        "batch_size": len(list_drafts(project_id))}
             from ....api.projects import H3SubmitOptions, submit_shot_endpoint
             shot = await submit_shot_endpoint(
                 shot_id, svc, H3SubmitOptions(h3_provider="local", width=width, height=height)
@@ -312,6 +322,17 @@ async def handle_video_tool(
         one_off_authorized=authorized,
         resolution_preset=args.get("resolution_preset"),
     )
+    if result.get("staged"):
+        actions.append(f"stage_h3_video:{result['shot_id']}:{result['job_id']}")
+        reply = (
+            f"Staged H3 video for Shot {result['shot_id']} in the batch as Job {result['job_id']} "
+            f"({result['batch_size']} job(s) waiting). Nothing was sent to the GPU yet."
+        )
+        notes.append(reply)
+        if result_payloads is not None:
+            # Staging may continue with other shots in the same turn.
+            result_payloads.append({**result, "reply": reply})
+        return True
     actions.append(f"start_h3_video:{result['shot_id']}:{result['job_id']}")
     reply = f"Started local H3 video for Shot {result['shot_id']}; Job {result['job_id']}."
     notes.append(reply)
