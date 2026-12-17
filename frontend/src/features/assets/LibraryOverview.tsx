@@ -9,6 +9,7 @@ import {
 import { AssetImportDialog } from "../library/AssetImportDialog";
 import { AssetDetailDialog, assetPreviewUrl } from "../library/AssetDetailDialog";
 import { AssetMetadataDialog } from "../library/AssetMetadataDialog";
+import { useLibraryRevision } from "../library/libraryChanges";
 
 type VisibleLibraryKind = Exclude<LibraryKind, "layouts" | "costumes">;
 
@@ -40,6 +41,7 @@ export function LibraryOverview({ onSelectKind }: {
     setEditingAsset(null);
   };
 
+  const { revision: libraryRevision } = useLibraryRevision();
   useEffect(() => {
     let active = true;
     setError(null);
@@ -55,7 +57,7 @@ export function LibraryOverview({ onSelectKind }: {
         if (active) setError(cause instanceof Error ? cause.message : String(cause));
       });
     return () => { active = false; };
-  }, [projectId]);
+  }, [projectId, libraryRevision]);
 
   const onDeleteAsset = async (asset: LibraryAsset) => {
     const fileCount = Object.values(asset.urls || {}).filter(Boolean).length;

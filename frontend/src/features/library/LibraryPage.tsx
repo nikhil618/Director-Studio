@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PageShell } from "../../shared/components/PageShell";
 import { useProject } from "../../shared/project/ProjectContext";
 import {
@@ -12,6 +12,7 @@ import { AssetDetailDialog, assetPreviewUrl } from "./AssetDetailDialog";
 import { AssetMetadataDialog } from "./AssetMetadataDialog";
 import { StudioIcon } from "../../shared/components/StudioIcon";
 import "./libraryDesign.css";
+import { useLibraryRevision } from "./libraryChanges";
 
 const KINDS: { id: LibraryKind; label: string }[] = [
   { id: "actors", label: "Actors" },
@@ -55,19 +56,26 @@ export function LibraryPage({
     setEditingAsset(null);
   };
 
+  // Director chat and other pages save assets too; reload on their change signal.
+  const { revision: libraryRevision } = useLibraryRevision();
+  const loadedView = useRef<string | null>(null);
   const refresh = useCallback(() => {
     setError(null);
     if (!projectId) {
+      loadedView.current = null;
       setAssets([]);
       return;
     }
     let current = true;
-    setAssets([]);
+    // Keep the grid on a background refresh; clear it only when the view changes.
+    const viewKey = `${projectId}:${lockedKind ?? ""}`;
+    if (loadedView.current !== viewKey) setAssets([]);
+    loadedView.current = viewKey;
     Promise.all((lockedKind ? [lockedKind] : KINDS.map((item) => item.id)).map((category) => listLibraryAssets(category, projectId)))
       .then((groups) => { if (current) setAssets(groups.flat()); })
       .catch((e) => { if (current) setError(e instanceof Error ? e.message : String(e)); });
     return () => { current = false; };
-  }, [projectId, lockedKind]);
+  }, [projectId, lockedKind, libraryRevision]);
 
   useEffect(() => {
     return refresh();

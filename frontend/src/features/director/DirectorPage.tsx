@@ -14,6 +14,7 @@ import { ContextUsagePanel } from "./ContextUsage";
 import { ContextCompaction } from "./ContextCompaction";
 import { MobileShotDrawer } from "./MobileShotDrawer";
 import { continuationFocus } from "./VideoContextPanel";
+import { notifyLibraryChanged } from "../library/libraryChanges";
 import {
   cancelDirectorChatSession,
   DirectorChatError,
@@ -231,6 +232,7 @@ function DirectorAgentWorkspace({
   const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const usageProjectRef = useRef(projectId);
+  const toolRefreshTimer = useRef<number | null>(null);
   usageProjectRef.current = projectId;
   const chatLogRef = useRef<HTMLDivElement | null>(null);
   const seenLayouts = useRef<Set<string>>(new Set());
@@ -238,45 +240,33 @@ function DirectorAgentWorkspace({
   const handledRequestId = useRef<string | null>(null);
   const generationLocked = vramStatus?.chat_locked === true;
   const chatActive = chatSession.active;
-  const chatDisabled = busy || compactingContext || generationLocked || chatActive || !llmModel;
+  const attachmentsLocked = busy || compactingContext || generationLocked || chatActive;
+  const chatDisabled = attachmentsLocked || !llmModel;
 
-  const addMarkdown = (files: FileList | null) => {
-    if (!files?.length) return;
-    const next = [...pendingDocs, ...Array.from(files)];
-    if (next.some(file => !/\.(md|markdown)$/i.test(file.name) || !file.size)) {
-      setError("Choose a non-empty .md or .markdown file.");
-    } else if (next.length > 4 || next.reduce((size, file) => size + file.size, 0) > 128 * 1024) {
-      setError("Attach up to 4 Markdown files (128 KiB total).");
-    } else {
-      setError(null);
-      setPendingDocs(next);
-    }
-  };
-
-  const addChatImages = (files: FileList | null) => {
-    if (!files?.length) return;
-    const available = MAX_CHAT_IMAGES - pendingImages.length;
-    const selected = Array.from(files).slice(0, available);
-    const invalid = selected.find(
-      (file) => !CHAT_IMAGE_TYPES.has(file.type) || file.size > MAX_CHAT_IMAGE_BYTES,
-    );
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const firstUpload = useRef(false);
+  const addAttachments = (files: FileList | null) => {
+    if (!files?.length || attachmentsLocked) return;
+    const incoming = Array.from(files);
+    const isMarkdown = (file: File) => /\.(md|markdown)$/i.test(file.name);
+    const docs = [...pendingDocs, ...incoming.filter(isMarkdown)];
+    const images = incoming.filter(file => !isMarkdown(file));
+    const invalid = images.find(file => !CHAT_IMAGE_TYPES.has(file.type) || file.size > MAX_CHAT_IMAGE_BYTES);
     if (invalid) {
-      setError(
-        CHAT_IMAGE_TYPES.has(invalid.type)
-          ? `${invalid.name} exceeds the 20 MB image limit.`
-          : `${invalid.name} is not a supported JPG, PNG, or WebP image.`,
-      );
-      return;
-    }
-    if (files.length > available) {
+      setError(CHAT_IMAGE_TYPES.has(invalid.type)
+        ? `${invalid.name} exceeds the 20 MB image limit.`
+        : `${invalid.name} is unsupported. Choose Markdown, JPG, PNG, or WebP.`);
+    } else if (docs.some(file => !file.size)) {
+      setError("Choose a non-empty .md or .markdown file.");
+    } else if (docs.length > 4 || docs.reduce((size, file) => size + file.size, 0) > 128 * 1024) {
+      setError("Attach up to 4 Markdown files (128 KiB total).");
+    } else if (pendingImages.length + images.length > MAX_CHAT_IMAGES) {
       setError(`Director chat accepts at most ${MAX_CHAT_IMAGES} images.`);
     } else {
       setError(null);
+      setPendingDocs(docs);
+      setPendingImages([...pendingImages, ...images.map(file => ({ file, previewUrl: URL.createObjectURL(file) }))]);
     }
-    setPendingImages((current) => [
-      ...current,
-      ...selected.map((file) => ({ file, previewUrl: URL.createObjectURL(file) })),
-    ]);
   };
 
   const removeChatImage = (index: number) => {
@@ -370,9 +360,16 @@ function DirectorAgentWorkspace({
   }, [replaceShots]);
 
   useEffect(() => {
-    setPendingDocs([]);
     setProposalEdit(null);
     seenLayouts.current = new Set();
+    if (projectId && firstUpload.current) {
+      // The first attachment turn already owns the composer and optimistic messages.
+      firstUpload.current = false;
+      setLoadedProjectId(projectId);
+      return;
+    }
+    setPendingDocs([]);
+    setPendingImages([]);
     setLoadedProjectId(null);
     setContextUsage([]);
     setChatSession(IDLE_CHAT_SESSION);
@@ -382,7 +379,7 @@ function DirectorAgentWorkspace({
         {
           role: "assistant",
           content:
-            "Select or create a project in the header. Then talk to me about the story, shots, or composition, and I will help move the project forward.",
+            "Drop Markdown or images here. Send creates a project named after the first file and asks the Director to review it.",
         },
       ]);
       return;
@@ -447,6 +444,7 @@ function DirectorAgentWorkspace({
           loadProject(projectId),
           refreshProjects(),
         ]);
+        notifyLibraryChanged();
         if (!disposed) setMessages(savedMessages);
       } catch (cause) {
         if (!disposed) {
@@ -515,7 +513,26 @@ function DirectorAgentWorkspace({
     const typedMessage = (text ?? draft).trim();
     const message = typedMessage || (pendingDocs.length ? "Please review the attached files." : pendingImages.length ? "Please analyze the attached image(s)." : "");
     if (!message || chatDisabled) return;
-    if (!projectId) {
+    let targetId = projectId;
+    if (!targetId && !preserveComposer && (pendingDocs.length || pendingImages.length)) {
+      setBusy(true);
+      setError(null);
+      try {
+        const source = pendingDocs[0] ?? pendingImages[0].file;
+        const name = source.name.replace(/\.[^.]+$/, "").trim().slice(0, 80) || "Chat Project";
+        // createAndSelect can update the active project before its promise resolves.
+        firstUpload.current = true;
+        const created = await createAndSelect(name, "");
+        targetId = created.id;
+        setMessages([]);
+      } catch (e) {
+        firstUpload.current = false;
+        setError(e instanceof Error ? e.message : String(e));
+        setBusy(false);
+        return;
+      }
+    }
+    if (!targetId) {
       setBusy(true);
       setError(null);
       try {
@@ -583,6 +600,7 @@ function DirectorAgentWorkspace({
       session_id: null,
       started_at: new Date().toISOString(),
     });
+    let shotsSynced = false;
     try {
       const handlers = {
         onRequestSaved: (id: string) => {
@@ -591,7 +609,7 @@ function DirectorAgentWorkspace({
             : entry));
         },
         onContextUsage: (usage: ContextUsage) => {
-          if (chatAbortRef.current !== controller || controller.signal.aborted || usageProjectRef.current !== projectId) return;
+          if (chatAbortRef.current !== controller || controller.signal.aborted || usageProjectRef.current !== targetId) return;
           setContextUsage((calls) => {
             const existing = calls.findIndex((call) => call.call_id === usage.call_id);
             return (existing < 0 ? [...calls, usage] : calls.map((call, index) => index === existing ? usage : call)).slice(-64);
@@ -601,15 +619,25 @@ function DirectorAgentWorkspace({
         onRuntime: (t: string) => setLiveRuntime(t),
         onThink: (t: string) => setLiveThink((prev) => prev + t),
         onToken: (t: string) => setLiveTokens((prev) => prev + t),
-        onTool: (t: string) => setLiveStatus((s) => [...s.slice(-40), t]),
+        onTool: (t: string) => {
+          setLiveStatus((s) => [...s.slice(-40), t]);
+          // A tool may have saved Shots or assets mid-turn; show them before the reply ends.
+          if (toolRefreshTimer.current !== null) return;
+          toolRefreshTimer.current = window.setTimeout(() => {
+            toolRefreshTimer.current = null;
+            if (chatAbortRef.current !== controller || usageProjectRef.current !== targetId) return;
+            void loadProject(targetId).catch(() => undefined);
+            notifyLibraryChanged();
+          }, 400);
+        },
       };
       const res = options?.actorReview
-        ? await chatWithDirectorStream(projectId, requestMessage, [], handlers, [], controller.signal, undefined, undefined, options.actorReview)
+        ? await chatWithDirectorStream(targetId, requestMessage, [], handlers, [], controller.signal, undefined, undefined, options.actorReview)
         : options?.promptRetry
-        ? await chatWithDirectorStream(projectId, requestMessage, [], handlers, [], controller.signal, options.promptRetry)
+        ? await chatWithDirectorStream(targetId, requestMessage, [], handlers, [], controller.signal, options.promptRetry)
         : segmentSelection
-        ? await chatWithDirectorStream(projectId, requestMessage, [], handlers, attachments, controller.signal, undefined, segmentSelection)
-        : await chatWithDirectorStream(projectId, requestMessage, [], handlers, attachments, controller.signal);
+        ? await chatWithDirectorStream(targetId, requestMessage, [], handlers, attachments, controller.signal, undefined, segmentSelection)
+        : await chatWithDirectorStream(targetId, requestMessage, [], handlers, attachments, controller.signal);
       setProposalEdit(null);
       const images = (res.images || []).filter((img) => img.url);
       for (const img of images) {
@@ -636,6 +664,7 @@ function DirectorAgentWorkspace({
         },
       ]);
       replaceShots(res.shots);
+      shotsSynced = true;
       const focus = continuationFocus(res.actions || [], res.shots);
       if (focus) {
         setSelectedShotId(focus);
@@ -673,7 +702,14 @@ function DirectorAgentWorkspace({
       if (chatAbortRef.current === controller) {
         chatAbortRef.current = null;
       }
-      if (usageProjectRef.current === projectId) {
+      if (toolRefreshTimer.current !== null) {
+        window.clearTimeout(toolRefreshTimer.current);
+        toolRefreshTimer.current = null;
+      }
+      // Failed or cancelled turns can still have saved Shots or Actors before stopping.
+      if (!shotsSynced && usageProjectRef.current === targetId) void loadProject(targetId).catch(() => undefined);
+      notifyLibraryChanged();
+      if (usageProjectRef.current === targetId) {
         setContextUsage((calls) => calls.map((call) => call.status === "running"
           ? { ...call, status: controller.signal.aborted ? "cancelled" : "failed" }
           : call));
@@ -737,7 +773,25 @@ function DirectorAgentWorkspace({
   const selectedShot = shots[selectedShotIndex] ?? null;
 
   const chatPanel = (
-    <section className="panel director-chat-panel">
+    <section className={`panel director-chat-panel${draggingFiles ? " dragging-files" : ""}`}
+      onDragOver={event => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = attachmentsLocked ? "none" : "copy";
+        setDraggingFiles(!attachmentsLocked);
+      }}
+      onDragLeave={event => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) {
+          setDraggingFiles(false);
+        }
+      }}
+      onDrop={event => {
+        setDraggingFiles(false);
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        addAttachments(event.dataTransfer.files);
+      }}>
+        {draggingFiles && <div className="chat-drop-hint">Drop Markdown or images to attach</div>}
         <div className="director-chat-header workspace-panel-header">
           <div className="director-chat-header-row">
             <div className="director-identity">
@@ -750,7 +804,7 @@ function DirectorAgentWorkspace({
                 <h2>Director</h2>
                 {!projectId ? (
                   <p className="project-scope-hint">
-                    Select a project, or create one with your first message
+                    Attach files or type a project name to get started
                   </p>
                 ) : null}
               </div>
@@ -968,7 +1022,7 @@ function DirectorAgentWorkspace({
             {pendingDocs.map((file, index) => (
               <div className="chat-attachment chat-document" key={index}>
                 <span title={file.name}>{file.name}</span>
-                <button type="button" aria-label={`Remove ${file.name}`} disabled={chatDisabled}
+                <button type="button" aria-label={`Remove ${file.name}`} disabled={attachmentsLocked}
                   onClick={() => setPendingDocs(files => files.filter((_, i) => i !== index))}>×</button>
               </div>
             ))}
@@ -983,7 +1037,7 @@ function DirectorAgentWorkspace({
                 <button
                   type="button"
                   aria-label={`Remove ${image.file.name}`}
-                  disabled={chatDisabled}
+                  disabled={attachmentsLocked}
                   onClick={() => removeChatImage(index)}
                 >
                   ×
@@ -995,28 +1049,28 @@ function DirectorAgentWorkspace({
 
         <div className="chat-composer">
           <label
-            className={`chat-upload-btn${!projectId || chatDisabled || pendingImages.length >= MAX_CHAT_IMAGES ? " disabled" : ""}`}
-            title={projectId ? "Add up to 4 images" : "Select a project before adding images"}
+            className={`chat-upload-btn${attachmentsLocked || pendingImages.length >= MAX_CHAT_IMAGES ? " disabled" : ""}`}
+            title="Attach up to 4 images"
           >
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
               multiple
               aria-label="Add images"
-              disabled={!projectId || chatDisabled || pendingImages.length >= MAX_CHAT_IMAGES}
+              disabled={attachmentsLocked || pendingImages.length >= MAX_CHAT_IMAGES}
               onChange={(event) => {
-                addChatImages(event.target.files);
+                addAttachments(event.target.files);
                 event.target.value = "";
               }}
             />
             <span aria-hidden="true">+</span>
           </label>
-          <label className={`chat-upload-btn chat-md-btn${!projectId || chatDisabled || pendingDocs.length >= 4 ? " disabled" : ""}`}
+          <label className={`chat-upload-btn chat-md-btn${attachmentsLocked || pendingDocs.length >= 4 ? " disabled" : ""}`}
             title="Attach Markdown files (4 files, 128 KiB total)">
             <input type="file" accept=".md,.markdown" multiple aria-label="Add Markdown files"
-              disabled={!projectId || chatDisabled || pendingDocs.length >= 4}
+              disabled={attachmentsLocked || pendingDocs.length >= 4}
               onChange={event => {
-                addMarkdown(event.target.files);
+                addAttachments(event.target.files);
                 event.target.value = "";
               }} />
             <span aria-hidden="true">MD</span>
@@ -1026,7 +1080,9 @@ function DirectorAgentWorkspace({
             value={draft}
             disabled={chatDisabled}
             placeholder={
-              projectId
+              !projectId && (pendingDocs.length || pendingImages.length)
+                ? "What should the Director do with these files?"
+                : projectId
                 ? "Talk to the Director about the story, a weak shot, or what you want to change…"
                 : "Enter a project name, or paste a script to create a project…"
             }

@@ -174,9 +174,12 @@ authenticates Strata's management calls.
 
 ### Markdown attachments and model requests
 
-In a Director project, use **MD** beside the message box to attach up to four
-UTF-8 `.md` or `.markdown` files (128 KiB combined). You can send them with
-images, add a question, or send the files alone for review. The model receives
+Drop files anywhere in the Director chat panel or use **MD** beside the message
+box to attach up to four UTF-8 `.md` or `.markdown` files (128 KiB combined).
+You can include images, add a question, or send the files alone for review.
+Dropping files stages them for review. If no project is selected, **Send**
+creates one using the first Markdown filename (or first image for image-only
+uploads) and submits the message once. The model receives
 the filenames and text. The files do not grant permission to perform actions.
 
 Expand **Model requests** below a new user message to inspect each recorded

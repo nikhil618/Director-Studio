@@ -31,6 +31,7 @@ const projectState = vi.hoisted(() => ({
 }));
 
 const getDirectorChatHistoryMock = vi.hoisted(() => vi.fn());
+const createMock = vi.hoisted(() => vi.fn());
 const refreshProjectsMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../../shared/project/ProjectContext", () => ({
@@ -38,7 +39,7 @@ vi.mock("../../shared/project/ProjectContext", () => ({
     projectId: projectState.projectId,
     project: projectState.project,
     refreshProjects: refreshProjectsMock,
-    createAndSelect: vi.fn(),
+    createAndSelect: createMock,
   }),
 }));
 
@@ -343,6 +344,34 @@ describe("Director shot actions", () => {
     expect(draft.value).toBe("Unsent");
   });
 
+  it("shows Shots saved by a tool before the Director turn finishes", async () => {
+    let finish: (value: Awaited<ReturnType<typeof chatWithDirectorStream>>) => void = () => undefined;
+    vi.mocked(chatWithDirectorStream).mockImplementation((_id, _message, _history, handlers) => {
+      handlers?.onTool?.("save_storyboard ✓");
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    render(<DirectorPage />);
+    const draft = await screen.findByPlaceholderText(/Talk to the Director/);
+    await waitFor(() => expect(getProject).toHaveBeenCalledTimes(1));
+    const saved = { ...testShot, id: "sht_saved", title: "Saved mid-turn" };
+    vi.mocked(getProject).mockResolvedValue({ project: projectState.project!, shots: [testShot, saved] });
+    fireEvent.change(draft, { target: { value: "Save the storyboard" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(getProject).toHaveBeenCalledTimes(2));
+    expect((await screen.findAllByText("Saved mid-turn")).length).toBeGreaterThan(0);
+    finish({ reply: "Saved.", actions: [], project: projectState.project!, shots: [testShot, saved], images: [], thinking: "", steps: [] });
+  });
+
+  it("reloads Shots after a failed Director turn", async () => {
+    vi.mocked(chatWithDirectorStream).mockRejectedValue(new Error("Harness unavailable"));
+    render(<DirectorPage />);
+    const draft = await screen.findByPlaceholderText(/Talk to the Director/);
+    await waitFor(() => expect(getProject).toHaveBeenCalledTimes(1));
+    fireEvent.change(draft, { target: { value: "Save the storyboard" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(getProject).toHaveBeenCalledTimes(2));
+  });
+
   it("retries the latest prompt-generation failure without clearing an unsent draft", async () => {
     getDirectorChatHistoryMock.mockResolvedValue([
       {
@@ -546,6 +575,46 @@ describe("Director shot actions", () => {
       steps: ["Reviewing changed Picture references"],
     });
     expect(await screen.findByText("The references are coherent and the H3 prompt is updated.")).toBeTruthy();
+  });
+
+  it("accepts a Markdown drop before the first project and sends once after creation", async () => {
+    const created = projectState.project!;
+    projectState.projectId = null;
+    projectState.project = null;
+    createMock.mockImplementationOnce(async () => {
+      projectState.projectId = created.id;
+      projectState.project = created;
+      return created;
+    });
+    vi.mocked(chatWithDirectorStream).mockResolvedValueOnce({
+      reply: "Received", actions: [], project: created, shots: [], images: [], thinking: "", steps: [],
+    });
+    const view = render(<DirectorPage />);
+    await waitFor(() => expect((screen.getByLabelText("Add Markdown files") as HTMLInputElement).disabled).toBe(false));
+    expect((screen.getByLabelText("Add images") as HTMLInputElement).disabled).toBe(false);
+    const file = new File(["# Notes"], "outline.md");
+    fireEvent.drop(screen.getByPlaceholderText(/Enter a project name/), { dataTransfer: { types: ["Files"], files: [file] } });
+    expect(screen.getByLabelText("Remove outline.md")).toBeTruthy();
+    expect(createMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(createMock).toHaveBeenCalledWith("outline", ""));
+    view.rerender(<DirectorPage />);
+    await screen.findByText("Received");
+    expect(chatWithDirectorStream).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(chatWithDirectorStream).mock.calls[0][4]).toEqual([file]);
+  });
+
+  it("accepts a Markdown drop on the Director composer", async () => {
+    render(<DirectorPage />);
+    const box = screen.getByPlaceholderText(/Talk to the Director/);
+    await waitFor(() => expect((screen.getByLabelText("Add Markdown files") as HTMLInputElement).disabled).toBe(false));
+    const file = new File(["# Story"], "story.MD");
+    const dataTransfer = { types: ["Files"], files: [file] };
+    expect(fireEvent.dragOver(box, { dataTransfer })).toBe(false);
+    expect(fireEvent.drop(box, { dataTransfer })).toBe(false);
+    expect(screen.getByLabelText("Remove story.MD")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(chatWithDirectorStream).not.toHaveBeenCalled();
   });
 
   it("sends Markdown alone and expands the model input on demand", async () => {

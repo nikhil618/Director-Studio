@@ -138,7 +138,10 @@ class BackendTurn:
                 "get_status", "inspect_asset", "write_prompt", "start_h3_video",
                 "configure_video_context",
             }]
-        if not pending and managed_scope is None and _needs_fresh_storyboard(project, shots):
+        layouts_need_storyboard = (
+            not pending and managed_scope is None and _needs_fresh_storyboard(project, shots)
+        )
+        if layouts_need_storyboard:
             tools = [
                 tool for tool in tools
                 if tool["function"]["name"] not in IMAGE_TOOLS
@@ -168,6 +171,13 @@ class BackendTurn:
                 "\nThe screenplay is read-only during this turn's storyboard recovery. "
                 "A failed candidate does not authorize changing the story or dropping "
                 "required beats. Repair the candidate, or explain the unresolved choice."
+            )
+        if layouts_need_storyboard and not self.terminal_failure:
+            system += (
+                "\nThis project has a screenplay but no saved Shots yet. Layouts belong to Shots, "
+                "so Layout generation tools are withheld until a storyboard is saved. If the user asks "
+                "for Layouts or reference frames, say that the storyboard must be saved first and offer "
+                "to save it with save_storyboard; do not describe Layout generation as unavailable."
             )
         if self.images:
             system += "\nInspect the images attached by the backend."
@@ -497,7 +507,7 @@ class BackendTurn:
                 self.successful_prompt_shot_ids.add(saved_shot_id)
         completed_actions = self.actions[before:]
         if result["ok"] and any(
-            action == "ref_frame_all" or action.startswith("ref_frame:")
+            action == "ref_frame_all" or action.startswith(("ref_frame:", "actor_design:"))
             for action in completed_actions
         ):
             self.local_generation_receipt = " ".join(notes).strip()
@@ -579,6 +589,10 @@ async def handle_harness_chat(*, project_id, message, svc, chat_fn=None, history
             turn.dispatch, on_progress,
         )
     except HarnessError as exc:
+        if (exc.code == "CAPABILITY_ERROR" and turn.local_generation_receipt
+                and turn.actions[-1].startswith("actor_design:") and turn.result_images):
+            # A failed follow-up inference must not hide an already completed design.
+            return turn.finish({"reply": turn.local_generation_receipt, "thinking": ""})
         if (exc.code == "CAPABILITY_ERROR" and "GPU busy" in str(exc)
                 and turn.actions):
             # The image job can claim the GPU between a successful tool call

@@ -60,7 +60,7 @@ GPU_BUSY = GPUBusyError
 class ComfyFreeClient(Protocol):
     async def free_memory(
         self, *, unload_models: bool = True, free_memory: bool = True
-    ) -> None: ...
+    ) -> dict | None: ...
 
 
 class VramOrchestrator:
@@ -106,6 +106,8 @@ class VramOrchestrator:
         self._cv = asyncio.Condition(self._lock)
         self.owner: Owner = None
         self.comfy_pipeline: str | None = None
+        self._idle_task: asyncio.Task[None] | None = None
+        self._alternate_url: str | None = None
         self._llm_ready: bool = False
         self._waiters: int = 0  # debug / status
         self._generation_reservations: dict[str, GenerationReservation] = {}
@@ -197,12 +199,46 @@ class VramOrchestrator:
             self.owner = None
         logger.info("%s LLM release requested for %s", self.provider.provider_id, names)
 
-    async def release_comfy_models(self, *, require_ok: bool = False) -> dict | None:
-        """
-        Unload ComfyUI image/video models and free VRAM.
+    def _cancel_idle(self) -> None:
+        task, self._idle_task = self._idle_task, None
+        if task is not None and task is not asyncio.current_task():
+            task.cancel()
 
-        Always attempted before Plan/LLM so image models do not stay resident.
-        """
+    async def _expire_comfy(self, seconds: float) -> None:
+        await asyncio.sleep(seconds)
+        async with self._cv:
+            if self._idle_task is asyncio.current_task() and self.owner is None:
+                logger.info("ComfyUI idle timeout reached after %ss", seconds)
+                await self._free_comfy_locked()
+
+    async def close(self) -> None:
+        async with self._cv:
+            if self._idle_task is not None:
+                await self._free_comfy_locked()
+
+    async def release_comfy_models(self, *, require_ok: bool = False) -> dict | None:
+        """Manual cleanup and local LLM handoff supersede the idle timer."""
+        async with self._cv:
+            # A manual free during generation must retain the active job's endpoint.
+            active_url = self._alternate_url if self.owner == "comfy" else None
+            try:
+                return await self._free_comfy_locked(require_ok=require_ok)
+            finally:
+                self._alternate_url = active_url
+
+    async def _free_comfy_locked(self, *, require_ok: bool = False) -> dict | None:
+        self._cancel_idle()
+        # Preserve cleanup of both servers when a workflow uses a separate endpoint.
+        alternate, self._alternate_url = self._alternate_url, None
+        if alternate is not None:
+            from ..comfy.client import ComfyClient
+
+            try:
+                await ComfyClient(base_url=alternate).free_memory(unload_models=True, free_memory=True)
+            except Exception:
+                logger.exception("Comfy endpoint cleanup failed")
+                if require_ok:
+                    raise
         try:
             stats = await self._get_comfy().free_memory(
                 unload_models=True, free_memory=True
@@ -285,7 +321,7 @@ class VramOrchestrator:
             ) from exc
         self._llm_ready = True
 
-    async def before_comfy_job(self, pipeline_id: str) -> None:
+    async def before_comfy_job(self, pipeline_id: str, *, endpoint: str | None = None) -> None:
         """
         Queue for exclusive GPU for a Comfy job (ref_frame / h3 video / casting…).
 
@@ -295,6 +331,8 @@ class VramOrchestrator:
         """
         async with self._cv:
             await self._wait_until_free(want=f"comfy:{pipeline_id}")
+            if self._idle_task is not None and endpoint != self._alternate_url:
+                await self._free_comfy_locked()
             # Local runtimes must release weights before Comfy takes the GPU.
             was_ready = self._llm_ready
             if self.provider.lifecycle.uses_local_gpu:
@@ -305,6 +343,8 @@ class VramOrchestrator:
                     self._llm_ready = False
                     if self.provider.lifecycle.release_failure_is_fatal:
                         raise
+            self._alternate_url = endpoint
+            self._cancel_idle()
             self.owner = "comfy"
             self.comfy_pipeline = pipeline_id
             logger.info(
@@ -316,22 +356,26 @@ class VramOrchestrator:
             )
 
     async def after_comfy_job(self, pipeline_id: str, terminal_status: str) -> None:
-        """Release Comfy ownership, free Comfy models, wake queue waiters."""
+        """Decide residency before waking the next GPU user."""
         async with self._cv:
-            if self.owner == "comfy" and (
-                self.comfy_pipeline is None or self.comfy_pipeline == pipeline_id
-            ):
+            if self.owner != "comfy" or self.comfy_pipeline != pipeline_id:
+                return
+            try:
+                if settings.comfy_keep_models_loaded and terminal_status == "succeeded":
+                    seconds = settings.comfy_idle_timeout_sec
+                    self._idle_task = asyncio.create_task(self._expire_comfy(seconds))
+                    logger.info("Keeping ComfyUI models loaded for up to %ss idle", seconds)
+                else:
+                    await self._free_comfy_locked()
+            finally:
                 self.owner = None
                 self.comfy_pipeline = None
-            _ = terminal_status
-            self._cv.notify_all()
+                self._cv.notify_all()
             logger.info(
                 "GPU released by comfy pipeline=%s status=%s",
                 pipeline_id,
                 terminal_status,
             )
-        # Outside lock: network free may take a moment
-        await self.release_comfy_models()
 
     @asynccontextmanager
     async def llm_session(
@@ -385,6 +429,7 @@ class VramOrchestrator:
                 if reservations:
                     raise GenerationActiveError(reservations)
             await self._wait_until_free(want="llm")
+            self._cancel_idle()
             self.owner = "llm"
             logger.info("GPU acquired by llm — unloading Comfy models before Ollama")
 

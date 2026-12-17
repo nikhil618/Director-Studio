@@ -2,6 +2,8 @@ import asyncio
 
 import pytest
 
+from app.config import settings
+
 from app.core.vram.orchestrator import (
     GPUBusyError,
     GenerationActiveError,
@@ -38,6 +40,54 @@ class FakeComfy:
 
     async def free_memory(self, *, unload_models: bool = True, free_memory: bool = True):
         self.free_calls += 1
+
+
+@pytest.mark.asyncio
+async def test_warm_comfy_reuses_models_and_restarts_idle_timer(monkeypatch):
+    monkeypatch.setattr(settings, "comfy_keep_models_loaded", True)
+    monkeypatch.setattr(settings, "comfy_idle_timeout_sec", 0.03)
+    comfy = FakeComfy()
+    orch = _orch(comfy=comfy)
+    await orch.before_comfy_job("actor")
+    await orch.after_comfy_job("actor", "succeeded")
+    assert orch.owner is None and comfy.free_calls == 0
+    await orch.before_comfy_job("scene")
+    await asyncio.sleep(0.06)
+    assert comfy.free_calls == 0
+    await orch.after_comfy_job("scene", "succeeded")
+    assert comfy.free_calls == 0
+    await asyncio.wait_for(orch._idle_task, timeout=1)
+    assert comfy.free_calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["llm", "manual", "shutdown"])
+async def test_warm_comfy_early_release(monkeypatch, action):
+    monkeypatch.setattr(settings, "comfy_keep_models_loaded", True)
+    comfy = FakeComfy()
+    orch = _orch(comfy=comfy)
+    await orch.before_comfy_job("actor")
+    await orch.after_comfy_job("actor", "succeeded")
+    assert comfy.free_calls == 0
+    if action == "llm":
+        async with orch.llm_session():
+            assert comfy.free_calls == 1
+    elif action == "manual":
+        await orch.release_comfy_models(require_ok=True)
+    else:
+        await orch.close()
+    assert orch._idle_task is None and comfy.free_calls == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keep,status", [(False, "succeeded"), (True, "failed"), (True, "cancelled")])
+async def test_comfy_immediate_cleanup(monkeypatch, keep, status):
+    monkeypatch.setattr(settings, "comfy_keep_models_loaded", keep)
+    comfy = FakeComfy()
+    orch = _orch(comfy=comfy)
+    await orch.before_comfy_job("actor")
+    await orch.after_comfy_job("actor", status)
+    assert comfy.free_calls == 1 and orch.owner is None
 
 
 class FakeProvider:

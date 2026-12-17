@@ -617,6 +617,30 @@ code {
   line-height: 1;
 }
 
+.chat-upload-btn:not(.disabled) {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--accent-soft);
+}
+
+.director-chat-panel.dragging-files {
+  position: relative;
+}
+
+.chat-drop-hint {
+  position: absolute;
+  inset: 0.5rem;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--bg-panel) 94%, transparent);
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .chat-upload-btn:hover:not(.disabled) {
   border-color: var(--accent);
   color: var(--accent);
