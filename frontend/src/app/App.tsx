@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ColorModeToggle } from "../shared/components/ColorModeToggle";
 import { AssetWorkspace } from "../features/assets/AssetWorkspace";
 import { MobileAssetWorkspace } from "../features/assets/MobileAssetWorkspace";
 import { DirectorPage, type DirectorChatRequest } from "../features/director/DirectorPage";
@@ -61,7 +62,7 @@ function MobileAppShell() {
           </div>
           <details className="mobile-project-menu">
             <summary aria-label="Change project">{project?.name || "Project"}</summary>
-            <div className="mobile-project-popover"><ProjectPicker /><AuthoringModeSelector /></div>
+            <div className="mobile-project-popover"><ProjectPicker /><AuthoringModeSelector /><ColorModeToggle /></div>
           </details>
         </div>
 
@@ -206,6 +207,7 @@ function AppShell() {
             <span className="dot" />
             <span className="health-label">ComfyUI</span>
           </div>
+          <ColorModeToggle />
           <button type="button" className="btn secondary topbar-settings" aria-current={activePage === "settings" ? "page" : undefined} onClick={openSettings}>Settings</button>
         </div>
       </header>
