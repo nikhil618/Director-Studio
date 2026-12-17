@@ -35,6 +35,7 @@ def test_gpu_topology(llm, comfy, override, expected):
     ("ollama", "https://llm.example", False),
 ])
 def test_factory_uses_location_independently_of_protocol(monkeypatch, provider, url, shared):
+    monkeypatch.setattr(settings, "vram_shared_gpu", "auto")
     monkeypatch.setattr(settings, "llm_provider", provider)
     monkeypatch.setattr(settings, "llm_base_url", url)
     monkeypatch.setattr(settings, "ollama_base_url", url)
@@ -255,6 +256,7 @@ async def test_strata_rejects_unconfirmed_load():
 async def test_generation_blocks_only_llm_on_shared_gpu(monkeypatch, shared):
     from app.core.vram.orchestrator import GenerationActiveError
 
+    monkeypatch.setattr(settings, "vram_shared_gpu", "auto")
     monkeypatch.setattr(settings, "llm_provider", "openai-compatible")
     monkeypatch.setattr(settings, "llm_base_url", "http://localhost:8080/v1" if shared else "https://llm.example/v1")
     monkeypatch.setattr(settings, "comfy_base_url", "http://localhost:8188")
