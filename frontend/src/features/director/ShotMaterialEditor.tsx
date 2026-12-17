@@ -5,6 +5,7 @@ import {
   type LibraryAsset,
   type LibraryKind,
 } from "../library/api";
+import { useLibraryRevision } from "../library/libraryChanges";
 import { replaceShotMaterials, type ShotMaterialSelection } from "./api";
 import { VideoDependencyIndicator } from "./VideoDependencyIndicator";
 
@@ -94,6 +95,7 @@ export function ShotMaterialEditor({
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState("");
 
+  const { revision: libraryRevision } = useLibraryRevision();
   useEffect(() => {
     let active = true;
     Promise.all(
@@ -108,7 +110,7 @@ export function ShotMaterialEditor({
     return () => {
       active = false;
     };
-  }, [shot.project_id]);
+  }, [shot.project_id, libraryRevision]);
 
   useEffect(() => {
     const close = (event: KeyboardEvent) => {

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibraryPage } from "./LibraryPage";
 import { deleteLibraryAsset, importExternalAsset, listLibraryAssets } from "./api";
+import { LIBRARY_CHANGED } from "./libraryChanges";
 
 const updateLibraryAssetMock = vi.hoisted(() => vi.fn());
 
@@ -89,6 +90,18 @@ describe("LibraryPage Voices", () => {
     expect(player?.getAttribute("src")).toBe(
       "/api/files/library/voices/voi_sample/reference.wav",
     );
+  });
+
+  it("reloads when another page reports a Library change, such as a Director-saved Actor", async () => {
+    render(<LibraryPage />);
+    await screen.findByText("Voice sample");
+    const actor = { ...generatedLayout, id: "act_new", kind: "actors", name: "June Mercer", files: {}, urls: {} };
+    vi.mocked(listLibraryAssets).mockImplementation(async (kind) =>
+      kind === "voices" ? [voiceAsset] : kind === "actors" ? [actor] : [],
+    );
+    fireEvent(window, new Event(LIBRARY_CHANGED));
+    await screen.findByText("June Mercer");
+    expect(screen.getByText("Voice sample")).toBeTruthy();
   });
 
   it("shows categories together and searches saved descriptions without expanding them", async () => {
