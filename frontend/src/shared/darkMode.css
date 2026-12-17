@@ -1,0 +1,355 @@
+/* ------------------------------------------------------------------
+   Walnut Night: the default dark mode. Low-glare warm charcoal surfaces,
+   softened off-white text and a muted copper accent. Light mode (Oat &
+   Walnut) lives in styles.css and the feature stylesheets; this layer,
+   imported last, applies while
+   <html data-color-mode="dark">.
+   ------------------------------------------------------------------ */
+html[data-color-mode="dark"],
+html[data-color-mode="dark"] .app,
+html[data-color-mode="dark"] .mobile-app {
+  --bg: #1a1816;
+  --bg-elev: #211e1b;
+  --bg-panel: #272320;
+  --panel: #272320;
+  --border: #37322d;
+  --border-strong: #524a43;
+  --text: #e4dbd0;
+  --muted: #a69a8e;
+  --accent: #cf9a73;
+  --accent-dim: #b88460;
+  --accent-soft: #3a2d24;
+  --ok: #93b28c;
+  --danger: #de8f86;
+  --info: #a8b3bd;
+  --paper: #2b2724;
+  --paper-soft: #302b27;
+  --field: #1e1b19;
+  --on-accent: #1c1612;
+  color-scheme: dark;
+}
+
+/* JSON production keeps its cooler slate identity, dimmed for the dark. */
+html[data-color-mode="dark"] .app.json-production-app,
+html[data-color-mode="dark"] .json-production-page,
+html[data-color-mode="dark"] .json-production-mobile-app {
+  --bg: #15181c;
+  --bg-elev: #1a1e23;
+  --bg-panel: #1f242a;
+  --panel: #1f242a;
+  --border: #2e353d;
+  --border-strong: #48515c;
+  --text: #dce2e8;
+  --muted: #97a2ae;
+  --accent: #d9907a;
+  --accent-dim: #c07a64;
+  --accent-soft: #3a2621;
+  --ok: #7db893;
+  --danger: #e48c8c;
+  --info: #84acd0;
+  --paper: #232930;
+  --paper-soft: #262c33;
+  --field: #181c21;
+  --on-accent: #1a1210;
+}
+
+html[data-color-mode="dark"] body {
+  background:
+    radial-gradient(1200px 600px at 10% -10%, #24201d 0%, transparent 58%),
+    radial-gradient(900px 500px at 100% 0%, #1f1b18 0%, transparent 52%),
+    var(--bg);
+}
+
+html[data-color-mode="dark"] .topbar,
+html[data-color-mode="dark"] .app .topbar {
+  background: rgba(33, 30, 27, 0.94);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+html[data-color-mode="dark"] .topbar-primary { border-bottom-color: var(--border); }
+
+html[data-color-mode="dark"] .app.json-production-app .topbar,
+html[data-color-mode="dark"] .json-production-mobile-app .mobile-topbar {
+  background: rgba(26, 30, 35, 0.94);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+html[data-color-mode="dark"] .brand-mark { background: var(--accent-soft); }
+
+html[data-color-mode="dark"] .director-shots-panel .banner.error,
+html[data-color-mode="dark"] .app .production-page .banner.error {
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-panel));
+  color: var(--danger);
+}
+html[data-color-mode="dark"] .director-shots-panel .banner.error * { color: inherit; }
+
+html[data-color-mode="dark"] .app .production-page .status-chip.status-approved,
+html[data-color-mode="dark"] .app .production-page .status-chip.status-succeeded { color: var(--ok); }
+html[data-color-mode="dark"] .app .production-page .status-chip.status-failed,
+html[data-color-mode="dark"] .app .production-page .status-chip.status-blocked { color: var(--danger); }
+
+html[data-color-mode="dark"] .app .production-page .production-submit-actions .btn.primary,
+html[data-color-mode="dark"] .shot-material-library-filters button[aria-pressed="true"],
+html[data-color-mode="dark"] .json-mobile-generate-bar .btn.primary {
+  color: var(--on-accent);
+}
+
+html[data-color-mode="dark"] .json-desktop-inspector .sticky-actions,
+html[data-color-mode="dark"] .json-mobile-generate-bar {
+  background: rgba(31, 36, 42, 0.96);
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.35);
+}
+html[data-color-mode="dark"] .json-mobile-control-deck { background: rgba(21, 24, 28, 0.96); }
+html[data-color-mode="dark"] .json-mobile-status-dirty { color: #e0b26a; }
+html[data-color-mode="dark"] .readiness-dot { background: #5c6670; }
+
+html[data-color-mode="dark"] .mobile-shot-document,
+html[data-color-mode="dark"] .shot-document {
+  background: var(--paper);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.3);
+}
+html[data-color-mode="dark"] .shot-document-nav,
+html[data-color-mode="dark"] .shot-document-meta,
+html[data-color-mode="dark"] .shot-document .shot-ref-thumb,
+html[data-color-mode="dark"] .shot-document .layout-reference-card {
+  background: color-mix(in srgb, var(--paper) 80%, var(--bg-elev));
+}
+html[data-color-mode="dark"] .shot-detail-panel-clapperboard {
+  background:
+    repeating-linear-gradient(135deg, #3d3631 0 10px, #7d7268 10px 20px)
+      left / var(--shot-document-gutter) 100% no-repeat,
+    repeating-linear-gradient(135deg, #3d3631 0 10px, #7d7268 10px 20px)
+      right / calc(var(--shot-document-gutter) + 15px) 100% no-repeat,
+    repeating-linear-gradient(135deg, #3d3631 0 10px, #7d7268 10px 20px)
+      top / 100% var(--shot-document-gutter) no-repeat,
+    color-mix(in srgb, var(--bg) 58%, var(--bg-elev));
+}
+
+html[data-color-mode="dark"] .shot-material-editor {
+  background: var(--bg-elev);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+}
+html[data-color-mode="dark"] .shot-material-editor-header {
+  background:
+    linear-gradient(90deg, rgba(207, 154, 115, 0.1), transparent 42%),
+    var(--bg-elev);
+}
+html[data-color-mode="dark"] .shot-material-save-review {
+  background:
+    linear-gradient(135deg, rgba(207, 154, 115, 0.07), transparent 45%),
+    var(--bg-panel);
+}
+html[data-color-mode="dark"] .shot-material-save-review dl,
+html[data-color-mode="dark"] .shot-material-selected-card,
+html[data-color-mode="dark"] .shot-material-library-grid article {
+  background: var(--paper-soft);
+}
+html[data-color-mode="dark"] .shot-material-save-review textarea { background: var(--field); }
+html[data-color-mode="dark"] .shot-material-editor-library { background: var(--bg-panel); }
+
+html[data-color-mode="dark"] .app input,
+html[data-color-mode="dark"] .app textarea,
+html[data-color-mode="dark"] .app select {
+  background: var(--field);
+}
+html[data-color-mode="dark"] .app .json-production-page input,
+html[data-color-mode="dark"] .app .json-production-page textarea,
+html[data-color-mode="dark"] .app .json-production-page select {
+  background: var(--field);
+}
+
+html[data-color-mode="dark"] .authoring-mode-control [role=alert] { color: var(--danger); }
+
+
+/* ------------------------------------------------------------------
+   Sage Night: the Shots workspace, Library and reference dialog keep
+   their sage identity on deep moss surfaces.
+   ------------------------------------------------------------------ */
+html[data-color-mode="dark"] .app:has(.manual-shots),
+html[data-color-mode="dark"] .mobile-app:has(.manual-shots),
+html[data-color-mode="dark"] :is(.asset-workspace, .mobile-asset-workspace),
+html[data-color-mode="dark"] .workspace-reference-dialog {
+  --bg: #181b17;
+  --bg-elev: #20241f;
+  --bg-panel: #232821;
+  --panel: #232821;
+  --border: #343a31;
+  --border-strong: #4d5647;
+  --text: #dde2d4;
+  --muted: #a0a894;
+  --accent: #9db58e;
+  --accent-dim: #8aa27b;
+  --accent-soft: #2c3527;
+  --ok: #9db58e;
+  --danger: #df9286;
+  --info: #a0a894;
+  --paper: #232821;
+  --paper-soft: #282d25;
+  --field: #1b1e1a;
+  --on-accent: #162013;
+  color-scheme: dark;
+}
+html[data-color-mode="dark"] .workspace.manual-shots {
+  --ws-ink: #dde2d4;
+  --ws-muted: #a0a894;
+  --ws-line: #343a31;
+  --ws-paper: #232821;
+  --ws-canvas: #181b17;
+  --ws-accent: #9db58e;
+}
+
+html[data-color-mode="dark"] .app:has(.manual-shots) .topbar,
+html[data-color-mode="dark"] .mobile-app:has(.manual-shots) .mobile-topbar {
+  background: #1e221c; border-color: var(--border); color: var(--text);
+}
+html[data-color-mode="dark"] .app:has(.manual-shots) .workflow-nav,
+html[data-color-mode="dark"] .mobile-app:has(.manual-shots) .mobile-workspace-nav {
+  background: #181b17; border-color: var(--border);
+}
+html[data-color-mode="dark"] .app:has(.manual-shots) .workflow-nav button.active,
+html[data-color-mode="dark"] .mobile-app:has(.manual-shots) .mobile-workspace-nav button.active {
+  background: var(--accent-soft); color: var(--accent); box-shadow: none;
+}
+
+/* Recessed fields */
+html[data-color-mode="dark"] .manual-shots .manual-shot-editor :is(input, textarea, select),
+html[data-color-mode="dark"] .manual-shots .manual-output select,
+html[data-color-mode="dark"] .manual-shots .manual-generated-prompt textarea,
+html[data-color-mode="dark"] .manual-shots .description-assistant textarea,
+html[data-color-mode="dark"] .manual-shots .description-assistant-model select,
+html[data-color-mode="dark"] .manual-shots .manual-brief-composer,
+html[data-color-mode="dark"] .workspace-model-options select {
+  background: var(--field); border-color: var(--border-strong); color: var(--text);
+}
+html[data-color-mode="dark"] .manual-shots .manual-shot-editor .manual-brief-composer > textarea,
+html[data-color-mode="dark"] .manual-shots .manual-shot-heading input { background: transparent; }
+html[data-color-mode="dark"] .manual-shots .manual-shot-heading input { border-color: transparent; }
+html[data-color-mode="dark"] .manual-shots .manual-brief-composer:focus-within,
+html[data-color-mode="dark"] .manual-shots :is(input, textarea, select):focus { border-color: var(--accent-dim); }
+html[data-color-mode="dark"] .manual-shots :is(button, input, textarea, select, a):focus-visible,
+html[data-color-mode="dark"] .library-page :is(button, a):focus-visible,
+html[data-color-mode="dark"] .workspace-reference-dialog :is(button, select, textarea):focus-visible { outline-color: #7f9672; }
+
+/* Raised surfaces */
+html[data-color-mode="dark"] .manual-shots :is(.mode-chip, .manual-shot-settings, .manual-generated-prompt, .manual-voice-references),
+html[data-color-mode="dark"] .manual-shots .manual-brief-composer-footer .mode-chip,
+html[data-color-mode="dark"] .manual-shots .manual-ref-preview,
+html[data-color-mode="dark"] .manual-shots .description-assistant-message,
+html[data-color-mode="dark"] .manual-shots .description-assistant.is-open form {
+  background: #2a3027;
+}
+html[data-color-mode="dark"] .manual-shots .manual-shot-nav .mode-chip { background: var(--ws-paper); }
+html[data-color-mode="dark"] .manual-shots .manual-shot-nav [aria-current=page] { background: var(--ws-accent); color: var(--on-accent); }
+html[data-color-mode="dark"] .manual-shots .btn.secondary,
+html[data-color-mode="dark"] .manual-shots .manual-output,
+html[data-color-mode="dark"] .manual-shots .manual-ref-remove { background: var(--ws-paper); border-color: var(--border-strong); }
+html[data-color-mode="dark"] .manual-shots .manual-ref-remove { color: #d89a8b; }
+html[data-color-mode="dark"] .manual-shots .btn.secondary:not(:disabled):hover,
+html[data-color-mode="dark"] .manual-shots .mode-chip:not(:disabled):hover,
+html[data-color-mode="dark"] .manual-shots .manual-brief-composer-header .workspace-refine-button:not(:disabled):hover,
+html[data-color-mode="dark"] .workspace-model-picker > summary:hover,
+html[data-color-mode="dark"] .workspace-model-picker[open] > summary { background: #313829; }
+html[data-color-mode="dark"] .manual-shots .btn.primary,
+html[data-color-mode="dark"] .manual-shots .description-assistant-toggle,
+html[data-color-mode="dark"] .manual-shots .description-assistant.is-open .description-assistant-toggle {
+  background: var(--ws-accent); border-color: var(--ws-accent); color: var(--on-accent);
+}
+html[data-color-mode="dark"] .manual-shots .btn.primary:not(:disabled):hover { background: var(--accent-dim); }
+html[data-color-mode="dark"] .manual-shots .btn.is-running,
+html[data-color-mode="dark"] .manual-shots button.is-running,
+html[data-color-mode="dark"] .manual-shots .manual-brief-composer-header button.is-running {
+  background: #a5574b; border-color: #a5574b; color: #fbefe9;
+}
+html[data-color-mode="dark"] .manual-shots .manual-delete-shot { color: #d89a8b; }
+html[data-color-mode="dark"] .manual-shots .manual-continuity { border-top-color: var(--border); }
+html[data-color-mode="dark"] .manual-shots .manual-editor-feedback p { background: #2c3527; color: #b9cdaa; }
+html[data-color-mode="dark"] .manual-shots .manual-prompt-warning { background: #33291a; border-color: #6e5528; color: #e6c88e; }
+html[data-color-mode="dark"] .manual-shots .manual-output-preview { background: #111410; color: #b9bfac; }
+html[data-color-mode="dark"] .manual-shots .description-assistant.is-open { background: #1e221c; border-color: var(--border-strong); box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55); }
+html[data-color-mode="dark"] .manual-shots .description-assistant-message.user { background: var(--accent-soft); }
+html[data-color-mode="dark"] .workspace-model-options { background: #1e221c; border-color: var(--border-strong); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5); }
+html[data-color-mode="dark"] .workspace-model-options p { color: var(--danger); }
+html[data-color-mode="dark"] .manual-voice-row { border-color: var(--border); }
+html[data-color-mode="dark"] .workspace-reference-dialog > :is(header, footer) { background: #1e221c; }
+html[data-color-mode="dark"] .description-assistant-toggle,
+html[data-color-mode="dark"] .description-assistant.is-open { background: #1e221c; }
+
+/* Library */
+html[data-color-mode="dark"] :is(.asset-workspace, .mobile-asset-workspace) { background: var(--bg); color: var(--text); }
+html[data-color-mode="dark"] :is(.asset-workspace, .mobile-asset-workspace) .asset-workspace-header p,
+html[data-color-mode="dark"] .library-page :is(.page-shell-sub, .library-search-row, .library-refresh, .library-category-count, .library-file-badge),
+html[data-color-mode="dark"] .library-page .library-meta .muted,
+html[data-color-mode="dark"] .library-category-empty { color: var(--muted); }
+html[data-color-mode="dark"] .library-page .page-shell-title,
+html[data-color-mode="dark"] .library-search input,
+html[data-color-mode="dark"] .library-page .library-card-open,
+html[data-color-mode="dark"] .library-page .folder-modal-panel { color: var(--text); }
+html[data-color-mode="dark"] .library-page .btn,
+html[data-color-mode="dark"] .library-search,
+html[data-color-mode="dark"] .library-refresh,
+html[data-color-mode="dark"] .asset-section-import,
+html[data-color-mode="dark"] .library-page .library-card,
+html[data-color-mode="dark"] .library-page .library-card-open,
+html[data-color-mode="dark"] .library-card-tools,
+html[data-color-mode="dark"] .library-page :is(.library-card-edit, .library-card-delete),
+html[data-color-mode="dark"] .library-page .library-file-badge,
+html[data-color-mode="dark"] .library-page .folder-modal-panel {
+  background: var(--bg-panel); border-color: var(--border);
+}
+html[data-color-mode="dark"] .library-page .btn,
+html[data-color-mode="dark"] .asset-section-import,
+html[data-color-mode="dark"] .library-category-icon,
+html[data-color-mode="dark"] .library-description-status.has-description { color: var(--accent); }
+html[data-color-mode="dark"] .library-description-status { color: #c9a873; }
+html[data-color-mode="dark"] .library-page .library-card:hover { border-color: var(--border-strong); }
+html[data-color-mode="dark"] .library-page .library-thumb { background: #1c201a; }
+html[data-color-mode="dark"] .library-category-heading { border-bottom-color: var(--border); }
+html[data-color-mode="dark"] .library-category-count { background: var(--accent-soft); }
+html[data-color-mode="dark"] .library-page .library-card-tools :is(.library-card-edit, .library-card-delete) { background: #2a3027; }
+html[data-color-mode="dark"] .library-page .library-card-tools .library-card-edit:hover:not(:disabled) { background: #313829; border-color: var(--border-strong); }
+html[data-color-mode="dark"] .library-page .library-card-delete { color: #d89a8b; }
+html[data-color-mode="dark"] .library-page .library-card-tools .library-card-delete:hover:not(:disabled) { background: #3a2622; border-color: #7a4b42; color: #e7a99b; }
+html[data-color-mode="dark"] .library-page .folder-modal { background: rgba(0, 0, 0, 0.55); }
+html[data-color-mode="dark"] .library-page .folder-modal-panel :is(input, textarea, select) { color: var(--text); background: var(--field); border-color: var(--border-strong); }
+
+/* Reference picker dialog */
+html[data-color-mode="dark"] .workspace-reference-backdrop { background: rgba(0, 0, 0, 0.55); }
+html[data-color-mode="dark"] .shot-material-editor.workspace-reference-dialog { background: var(--bg); color: var(--text); border-color: var(--border); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55); }
+html[data-color-mode="dark"] .shot-material-editor.workspace-reference-dialog > :is(header, footer),
+html[data-color-mode="dark"] .ref-close,
+html[data-color-mode="dark"] .ref-selected-panel,
+html[data-color-mode="dark"] .ref-search,
+html[data-color-mode="dark"] .ref-library-toolbar select,
+html[data-color-mode="dark"] .shot-material-editor.workspace-reference-dialog .ref-library-card,
+html[data-color-mode="dark"] .ref-add-button {
+  background: var(--bg-panel); border-color: var(--border); color: var(--text);
+}
+html[data-color-mode="dark"] .ref-dialog-mark,
+html[data-color-mode="dark"] .ref-library-card.is-selected .ref-add-button { background: var(--accent-soft); color: var(--accent); }
+html[data-color-mode="dark"] .ref-add-button { color: var(--accent); }
+html[data-color-mode="dark"] :is(.ref-dialog-title p, .ref-selected-panel > summary span, .ref-library-meta > small, .ref-asset-description, .ref-set-note span, .ref-empty, .ref-close, .ref-search) { color: var(--muted); }
+html[data-color-mode="dark"] .shot-material-editor.workspace-reference-dialog .ref-search input { color: var(--text); }
+html[data-color-mode="dark"] .shot-material-editor.workspace-reference-dialog :is(.ref-selected-image, .ref-library-image) { background: #1c201a; border-color: var(--border); }
+html[data-color-mode="dark"] .shot-material-editor.workspace-reference-dialog textarea { color: var(--text); background: var(--field); border-color: var(--border-strong); }
+html[data-color-mode="dark"] .shot-material-editor.workspace-reference-dialog .workspace-reference-row,
+html[data-color-mode="dark"] .ref-set-note { border-color: var(--border); }
+html[data-color-mode="dark"] .shot-material-editor.workspace-reference-dialog .ref-library-card.is-selected { border-color: var(--accent-dim); box-shadow: 0 0 0 1px var(--accent-dim); }
+
+/* Small shared pieces */
+html[data-color-mode="dark"] .batch-tray { background: var(--bg-panel); }
+html[data-color-mode="dark"] .batch-tray .banner.warn { background: #33291a; color: #e6c88e; }
+html[data-color-mode="dark"] .batch-list li.result-succeeded .batch-result { color: var(--ok); }
+html[data-color-mode="dark"] .context-usage.warning .context-usage-trigger { color: #e0b26a; }
+html[data-color-mode="dark"] .context-dialog-backdrop { background: rgba(0, 0, 0, 0.55); }
+html[data-color-mode="dark"] .context-dialog { box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55); }
+html[data-color-mode="dark"] .context-dialog-actions { background: var(--bg-elev); }
+html[data-color-mode="dark"] .context-compaction-button { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+html[data-color-mode="dark"] .context-compaction-button:hover:not(:disabled) { background: var(--accent-dim); }
+html[data-color-mode="dark"] .project-picker .project-delete-button { color: #d89a8b; border-color: #6e4a42; }
+html[data-color-mode="dark"] .project-picker .project-delete-button:hover:not(:disabled) { background: #3a2622; }
+html[data-color-mode="dark"] .project-delete-confirm { background: #a5574b; border-color: #a5574b; color: #fbefe9; }
+html[data-color-mode="dark"] .manual-shot-nav [aria-current=page] { background: var(--accent); color: var(--on-accent); }
+html[data-color-mode="dark"] .manual-ref-remove { background: var(--bg-panel); }
+html[data-color-mode="dark"] .manual-voice-references { background: var(--bg-elev); }
+html[data-color-mode="dark"] .workspace-reference-dialog > :is(header, footer) { background: var(--bg-elev); }
+
