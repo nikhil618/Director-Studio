@@ -5,6 +5,7 @@ import {
   type Shot,
 } from "../../shared/api/types";
 import { ResizableWorkspace } from "../../shared/components/ResizableWorkspace";
+import { Markdown } from "../../shared/components/Markdown";
 import { useProject } from "../../shared/project/ProjectContext";
 import type { SegmentSelection } from "../music/api";
 import { SongTransport } from "../music/SongTransport";
@@ -902,7 +903,9 @@ function DirectorAgentWorkspace({
                   value={edit.text}
                   onChange={e => setProposalEdit({ ...edit, text: e.target.value })}
                 />
-              ) : <div className="chat-content">{m.content}</div>}
+              ) : m.role === "assistant"
+                ? <Markdown className="chat-content" text={m.content} />
+                : <div className="chat-content">{m.content}</div>}
               {proposalId && (
                 <div className="chat-message-actions">
                   <button
@@ -987,7 +990,7 @@ function DirectorAgentWorkspace({
                 </div>
               ) : null}
               {liveTokens ? (
-                <div className="chat-content draft-tokens">{liveTokens}</div>
+                <Markdown className="chat-content draft-tokens" text={liveTokens} />
               ) : null}
             </div>
           ) : null}

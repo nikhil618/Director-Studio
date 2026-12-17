@@ -487,6 +487,47 @@ code {
   line-height: 1.45;
 }
 
+.markdown { white-space: normal; }
+.markdown > :first-child { margin-top: 0; }
+.markdown > :last-child { margin-bottom: 0; }
+.markdown p, .markdown ul, .markdown ol, .markdown pre, .markdown blockquote, .markdown table { margin: 0 0 0.6em; }
+.markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 {
+  margin: 0.9em 0 0.4em;
+  line-height: 1.25;
+  font-weight: 650;
+}
+.markdown h1 { font-size: 1.25rem; }
+.markdown h2 { font-size: 1.12rem; }
+.markdown h3 { font-size: 1.02rem; }
+.markdown h4, .markdown h5, .markdown h6 { font-size: 0.95rem; }
+.markdown ul, .markdown ol { padding-left: 1.4em; }
+.markdown li + li { margin-top: 0.2em; }
+.markdown li > p { margin: 0; }
+.markdown a { color: var(--accent); }
+.markdown code {
+  font-family: var(--mono);
+  font-size: 0.85em;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.markdown pre {
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  overflow-x: auto;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.markdown pre code { padding: 0; background: none; white-space: pre; }
+.markdown blockquote {
+  padding-left: 0.75em;
+  border-left: 3px solid var(--border-strong);
+  color: var(--muted);
+}
+.markdown hr { border: 0; border-top: 1px solid var(--border); margin: 0.8em 0; }
+.markdown table { border-collapse: collapse; display: block; overflow-x: auto; }
+.markdown th, .markdown td { border: 1px solid var(--border); padding: 0.3em 0.55em; text-align: left; }
+.markdown th { background: color-mix(in srgb, var(--text) 6%, transparent); }
+
 .chat-bubble.live {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
@@ -7269,3 +7310,21 @@ select {
 
 .asset-description-wand { min-width: 2.5rem; min-height: 2.5rem; }
 .asset-import-preview { width: 100%; max-height: 160px; object-fit: contain; border-radius: 0.5rem; }
+
+/* Color mode switch in the header. */
+.color-mode-toggle {
+  flex: 0 0 auto;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.color-mode-toggle:hover { background: var(--accent-soft); color: var(--text); }
+.color-mode-toggle:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.color-mode-toggle svg { width: 1.05rem; height: 1.05rem; }
