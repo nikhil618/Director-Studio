@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 
 from ..agents.director import DirectorService
 from ..agents.director.llm_plan_provider import DirectorLLMPlanProvider
+from ..agents.director.chat import ActorReview
 from ..agents.director.prompt_retry import PromptRetryRequest, pending_prompt_retry, run_prompt_retry
 from ..agents.director.planner import role_to_library_kind
 from ..agents.director.skill_loader import with_director_skill
@@ -210,6 +211,7 @@ class SegmentSelection(BaseModel):
 
 
 class ChatBody(BaseModel):
+    actor_review: ActorReview | None = None
     message: str = Field(min_length=1)
     history: list[ChatHistoryItem] = Field(default_factory=list)
     prompt_retry: PromptRetryRequest | None = None
@@ -228,6 +230,7 @@ class ChatImageOut(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    actor_proposal_id: str | None = None
     reply: str
     actions: list[str] = Field(default_factory=list)
     project: Project
@@ -637,9 +640,16 @@ async def plan_project_endpoint(
 
 def _chat_result_to_response(result) -> ChatResponse:
     assert result.project is not None
+    proposal_id = next((action.split(":", 1)[1] for action in reversed(result.actions)
+                        if action.startswith("propose_actor_design:")), None)
+    proposal_text = None
+    if proposal_id:
+        from ..agents.director.tool_handlers.actor import actor_review_text
+        proposal_text = actor_review_text(result.project.id, proposal_id)
     return ChatResponse(
-        reply=result.reply,
+        reply=proposal_text or result.reply,
         actions=result.actions,
+        actor_proposal_id=proposal_id if proposal_text else None,
         project=result.project,
         shots=result.shots,
         images=[
@@ -1019,7 +1029,7 @@ async def project_chat_endpoint(
     msg = (body.message or "").strip()
     if not msg:
         raise HTTPException(400, "message is required")
-    agent_msg = msg if body.prompt_retry else _chat_message_with_segments(
+    agent_msg = msg if body.prompt_retry or body.actor_review else _chat_message_with_segments(
         project_id, msg, body.segment_selection,
     )
     try:
@@ -1042,11 +1052,12 @@ async def project_chat_endpoint(
         history = agent_history(stored_history, project_id=project_id)
         if not history:
             history = [{"role": h.role, "content": h.content} for h in (body.history or [])]
-        chat_fn = None if body.prompt_retry else await _make_chat_fn(on_progress=None)
+        chat_fn = None if body.prompt_retry or (body.actor_review and body.actor_review.action == "approve") else await _make_chat_fn(on_progress=None)
         append_chat_message(project_id, role="user", content=msg)
         result = await _run_scoped_prompt_retry(project_id, body.prompt_retry, svc) if body.prompt_retry else await handle_chat(
             project_id=project_id,
             message=agent_msg,
+            actor_review=body.actor_review,
             svc=svc,
             chat_fn=chat_fn,
             history=history,
@@ -1055,6 +1066,7 @@ async def project_chat_endpoint(
         append_chat_message(
             project_id, role="assistant", content=response.reply,
             images=[DirectorChatImage.model_validate(image.model_dump()) for image in response.images],
+            actor_proposal_id=response.actor_proposal_id,
             prompt_retry=response.prompt_retry.model_dump() if response.prompt_retry else None,
         )
         return response
@@ -1235,6 +1247,7 @@ async def _project_chat_stream_response(
     user_history_images: list[DirectorChatImage] | None = None,
     documents: list[ChatDocument] | None = None,
     user_upload_dir: Path | None = None,
+    actor_review: ActorReview | None = None,
     prompt_retry: PromptRetryRequest | None = None,
     segment_selection: SegmentSelection | None = None,
 ):
@@ -1247,7 +1260,7 @@ async def _project_chat_stream_response(
     msg = (message or "").strip()
     if not msg:
         raise HTTPException(400, "message is required")
-    agent_msg = msg if prompt_retry else _chat_message_with_segments(
+    agent_msg = msg if prompt_retry or actor_review else _chat_message_with_segments(
         project_id, msg, segment_selection,
     )
     try:
@@ -1268,7 +1281,7 @@ async def _project_chat_stream_response(
     async def on_progress(ev: dict) -> None:
         await queue.put(ev)
 
-    chat_fn = None if prompt_retry else await _make_chat_fn(on_progress=on_progress)
+    chat_fn = None if prompt_retry or (actor_review and actor_review.action == "approve") else await _make_chat_fn(on_progress=on_progress)
     try:
         session = await director_chat_sessions.reserve(project_id)
     except DirectorChatSessionConflict as exc:
@@ -1292,6 +1305,7 @@ async def _project_chat_stream_response(
             result = await _run_scoped_prompt_retry(project_id, prompt_retry, svc, on_progress) if prompt_retry else await handle_chat(
                 project_id=project_id,
                 message=agent_msg,
+                actor_review=actor_review,
                 svc=svc,
                 chat_fn=chat_fn,
                 history=history,
@@ -1309,6 +1323,7 @@ async def _project_chat_stream_response(
                     DirectorChatImage.model_validate(image.model_dump())
                     for image in response.images
                 ],
+                actor_proposal_id=response.actor_proposal_id,
                 prompt_retry=response.prompt_retry.model_dump() if response.prompt_retry else None,
             )
             await queue.put(
@@ -1448,6 +1463,7 @@ async def project_chat_stream_endpoint(
         message=body.message,
         request_history=body.history,
         svc=svc,
+        actor_review=body.actor_review,
         prompt_retry=body.prompt_retry,
         segment_selection=body.segment_selection,
     )

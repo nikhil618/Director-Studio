@@ -1027,6 +1027,42 @@ def test_delete_layout_from_library_detaches_active_shot_references(client, api_
     assert persisted.meta["material_review_pending"] is True
 
 
+def test_actor_edit_returns_saved_prompt_and_replaces_review(client, monkeypatch):
+    from app.agents.director import chat
+    from app.agents.director.tool_handlers.actor import _save_proposal
+    from app.config import settings
+    from app.core.projects.store import load_project
+
+    project_id = client.post("/api/projects", json={"name": "Casting", "script_text": "Mara"}).json()["id"]
+    _save_proposal(project_id, {"id": "old", "state": "pending", "args": {"provider": "local"}})
+    monkeypatch.setattr(settings, "director_agent_runtime", "legacy")
+
+    async def regenerate(*, message, run_tools, **kwargs):
+        assert "queue_actor_design" in message and "red coat" in message
+        actions = []
+        await run_tools(
+            project_id=project_id, svc=object(), user_feedback=message, actions=actions,
+            tools=[{"name": "queue_actor_design", "args": {
+                "name": "Mara", "description": "Detective", "generation_prompt": "Mara in a red coat",
+            }}],
+        )
+        return chat.ChatResult(reply="Ready", actions=actions, project=load_project(project_id))
+
+    monkeypatch.setattr(chat, "orchestrate_chat", regenerate)
+    url = f"/api/projects/{project_id}/chat"
+    response = client.post(url, json={
+        "message": "red coat", "actor_review": {"action": "modify", "proposal_id": "old"},
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert "Mara in a red coat" in data["reply"]
+    assert data["actor_proposal_id"].startswith("ades_")
+    assert client.get(url + "/history").json()[-1]["actor_proposal_id"] == data["actor_proposal_id"]
+    assert client.post(url, json={
+        "message": "Approve", "actor_review": {"action": "approve", "proposal_id": "old"},
+    }).status_code == 400
+
+
 def test_director_chat_history_is_persisted_and_reloaded(client, monkeypatch):
     created = client.post(
         "/api/projects",

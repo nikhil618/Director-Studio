@@ -41,6 +41,7 @@ class DirectorChatMessage(BaseModel):
     images: list[DirectorChatImage] = Field(default_factory=list)
     documents: list[ChatDocument] = Field(default_factory=list)
     has_requests: bool = False
+    actor_proposal_id: str | None = None
     prompt_retry: dict | None = None
 
 
@@ -72,6 +73,7 @@ def append_chat_message(
     content: str,
     images: list[DirectorChatImage] | None = None,
     documents: list[ChatDocument] | None = None,
+    actor_proposal_id: str | None = None,
     prompt_retry: dict | None = None,
 ) -> DirectorChatMessage:
     message = DirectorChatMessage(
@@ -81,6 +83,7 @@ def append_chat_message(
         created_at=datetime.now(timezone.utc).isoformat(),
         images=list(images or []),
         documents=documents or [],
+        actor_proposal_id=actor_proposal_id,
         prompt_retry=prompt_retry,
     )
     path = chat_history_path(project_id)

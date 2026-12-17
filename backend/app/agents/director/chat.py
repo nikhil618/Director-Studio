@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
 
 from ...core.jobs import create_job, load_job, start_pipeline_job
 from ...core.jobs.runner import await_pipeline_job
@@ -122,6 +124,11 @@ async def _run_tools(
     )
 
 
+class ActorReview(BaseModel):
+    proposal_id: str = Field(min_length=1)
+    action: Literal["approve", "modify"]
+
+
 async def handle_chat(
     *,
     project_id: str,
@@ -134,9 +141,37 @@ async def handle_chat(
     user_image_captions: list[str] | None = None,
     document_context: str = "",
     managed_session_id: str | None = None,
+    actor_review: ActorReview | None = None,
 ) -> ChatResult:
     """Preserve the public chat entry point while delegating orchestration."""
     from ...config import settings
+
+    if actor_review:
+        from ...core.projects.store import list_shots, load_project
+        from .tool_handlers.actor import _load_proposal
+
+        pending = _load_proposal(project_id)
+        if not pending or pending["id"] != actor_review.proposal_id or pending["state"] != "pending":
+            raise ValueError("This actor proposal is no longer pending. Review the latest design.")
+        if actor_review.action == "approve":
+            if message.strip() != "Approve":
+                raise ValueError("Approval cannot include edits")
+            actions: list[str] = []
+            images: list[ChatImage] = []
+            notes, _ = await _run_tools(
+                project_id=project_id, svc=svc, actions=actions, images=images,
+                tools=[{"name": "confirm_actor_design", "args": {"proposal_id": pending["id"]}}],
+                user_feedback=message, on_progress=on_progress,
+            )
+            return ChatResult(reply=" ".join(notes), actions=actions, images=images,
+                              project=load_project(project_id), shots=list_shots(project_id))
+
+        message = (
+            f"Revise actor design {pending['id']} using my edited proposal below. "
+            f"Use the {pending['args']['provider']} image generator. Regenerate the full prompt "
+            "and call queue_actor_design for fresh review. Do not confirm or start generation.\n\n"
+            + message
+        )
 
     if settings.director_agent_runtime == "harness":
         from .harness_runtime import handle_harness_chat

@@ -309,6 +309,40 @@ describe("Director shot actions", () => {
     expect(screen.queryByText(/Working on \*\*Test project\*\*/)).toBeNull();
   });
 
+  it("edits a saved actor proposal, then approves only the regenerated version", async () => {
+    getDirectorChatHistoryMock.mockResolvedValue([{
+      id: "proposal", role: "assistant", content: "Mara in blue", actor_proposal_id: "ades_1",
+    }]);
+    const result = { actions: [], project: projectState.project!, shots: [testShot], images: [], thinking: "", steps: [] };
+    vi.mocked(chatWithDirectorStream)
+      .mockResolvedValueOnce({ ...result, reply: "Mara in a red coat", actor_proposal_id: "ades_2" })
+      .mockResolvedValueOnce({ ...result, reply: "Design ready" });
+
+    render(<DirectorPage />);
+    const modify = await screen.findByRole("button", { name: "Modify" });
+    const draft = screen.getByPlaceholderText(/Talk to the Director/) as HTMLTextAreaElement;
+    fireEvent.change(draft, { target: { value: "Unsent" } });
+    fireEvent.click(modify);
+    const editor = screen.getByLabelText("Edit actor proposal") as HTMLTextAreaElement;
+    expect(editor.value).toBe("Mara in blue");
+    fireEvent.change(editor, { target: { value: "Mara in red" } });
+    expect(chatWithDirectorStream).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await screen.findByText("Mara in a red coat");
+    expect(chatWithDirectorStream).toHaveBeenCalledWith(
+      "prj_test", "Mara in red", [], expect.any(Object), [], expect.any(AbortSignal),
+      undefined, undefined, { action: "modify", proposal_id: "ades_1" },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await screen.findByText("Design ready");
+    expect(chatWithDirectorStream).toHaveBeenLastCalledWith(
+      "prj_test", "Approve", [], expect.any(Object), [], expect.any(AbortSignal),
+      undefined, undefined, { action: "approve", proposal_id: "ades_2" },
+    );
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(draft.value).toBe("Unsent");
+  });
+
   it("retries the latest prompt-generation failure without clearing an unsent draft", async () => {
     getDirectorChatHistoryMock.mockResolvedValue([
       {

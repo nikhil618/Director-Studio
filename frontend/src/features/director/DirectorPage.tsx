@@ -24,6 +24,7 @@ import {
   getDirectorVramStatus,
   getProject,
   setDirectorModel,
+  type ActorReview,
   type ChatMessage,
   type PromptRetryRequest,
   type ContextUsage,
@@ -202,6 +203,7 @@ function DirectorAgentWorkspace({
   const segmentSelection = providedSelection ?? (project?.mode === "mv" ? musicSelection : undefined);
   const [shots, setShots] = useState<Shot[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [proposalEdit, setProposalEdit] = useState<{ id: string; text: string } | null>(null);
   const [draft, setDraft] = useState("");
   const [pendingDocs, setPendingDocs] = useState<File[]>([]);
   const [pendingImages, setPendingImages] = useState<PendingChatImage[]>([]);
@@ -369,6 +371,7 @@ function DirectorAgentWorkspace({
 
   useEffect(() => {
     setPendingDocs([]);
+    setProposalEdit(null);
     seenLayouts.current = new Set();
     setLoadedProjectId(null);
     setContextUsage([]);
@@ -507,7 +510,7 @@ function DirectorAgentWorkspace({
     if (log) log.scrollTop = log.scrollHeight;
   }, [messages, busy, liveStatus, liveRuntime, liveThink, liveTokens]);
 
-  const send = async (text?: string, options?: { preserveComposer?: boolean; promptRetry?: PromptRetryRequest }) => {
+  const send = async (text?: string, options?: { preserveComposer?: boolean; promptRetry?: PromptRetryRequest; actorReview?: ActorReview }) => {
     const preserveComposer = options?.preserveComposer === true;
     const typedMessage = (text ?? draft).trim();
     const message = typedMessage || (pendingDocs.length ? "Please review the attached files." : pendingImages.length ? "Please analyze the attached image(s)." : "");
@@ -600,11 +603,14 @@ function DirectorAgentWorkspace({
         onToken: (t: string) => setLiveTokens((prev) => prev + t),
         onTool: (t: string) => setLiveStatus((s) => [...s.slice(-40), t]),
       };
-      const res = options?.promptRetry
+      const res = options?.actorReview
+        ? await chatWithDirectorStream(projectId, requestMessage, [], handlers, [], controller.signal, undefined, undefined, options.actorReview)
+        : options?.promptRetry
         ? await chatWithDirectorStream(projectId, requestMessage, [], handlers, [], controller.signal, options.promptRetry)
         : segmentSelection
         ? await chatWithDirectorStream(projectId, requestMessage, [], handlers, attachments, controller.signal, undefined, segmentSelection)
         : await chatWithDirectorStream(projectId, requestMessage, [], handlers, attachments, controller.signal);
+      setProposalEdit(null);
       const images = (res.images || []).filter((img) => img.url);
       for (const img of images) {
         const sid = img.shot_id;
@@ -625,6 +631,7 @@ function DirectorAgentWorkspace({
           images: images.length ? images : undefined,
           thinking: (res.thinking || "").trim() || undefined,
           steps: res.steps?.length ? res.steps : undefined,
+          actor_proposal_id: res.actor_proposal_id,
           prompt_retry: res.prompt_retry,
         },
       ]);
@@ -805,6 +812,9 @@ function DirectorAgentWorkspace({
         <div className="chat-log" ref={chatLogRef}>
           {messages.map((m, i) => {
             const images = visibleChatImages(m.images, shots);
+            const proposalId = m.role === "assistant" && i === messages.length - 1 && loadedProjectId === projectId
+              ? m.actor_proposal_id : null;
+            const edit = proposalId && proposalEdit?.id === proposalId ? proposalEdit : null;
             const canRetryPrompt = m.role === "assistant"
               && i === messages.length - 1
               && !!m.prompt_retry;
@@ -830,7 +840,38 @@ function DirectorAgentWorkspace({
                   <pre className="chat-think-body">{m.thinking}</pre>
                 </details>
               ) : null}
-              <div className="chat-content">{m.content}</div>
+              {edit ? (
+                <textarea
+                  autoFocus
+                  aria-label="Edit actor proposal"
+                  className="chat-proposal-editor"
+                  value={edit.text}
+                  onChange={e => setProposalEdit({ ...edit, text: e.target.value })}
+                />
+              ) : <div className="chat-content">{m.content}</div>}
+              {proposalId && (
+                <div className="chat-message-actions">
+                  <button
+                    type="button"
+                    className="prompt-retry-button"
+                    disabled={chatDisabled || (edit !== null && !edit.text.trim())}
+                    onClick={() => void send(edit ? edit.text : "Approve", {
+                      preserveComposer: true,
+                      actorReview: { proposal_id: proposalId, action: edit ? "modify" : "approve" },
+                    })}
+                  >
+                    {edit ? "Submit" : "Approve"}
+                  </button>
+                  <button
+                    type="button"
+                    className="prompt-retry-button"
+                    disabled={chatDisabled}
+                    onClick={() => setProposalEdit(edit ? null : { id: proposalId, text: m.content })}
+                  >
+                    {edit ? "Cancel" : "Modify"}
+                  </button>
+                </div>
+              )}
               {m.documents?.map((doc, index) => (
                 <div className="chat-doc-name" key={index}>MD · {doc.name}</div>
               ))}

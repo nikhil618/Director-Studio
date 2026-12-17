@@ -342,7 +342,8 @@ def project_context_blob(
                 "hair_description": pending_actor["args"]["hair_description"],
                 "wardrobe_description": pending_actor["args"]["wardrobe_description"],
                 "provider": pending_actor["args"]["provider"],
-                "status": "awaiting_text_confirmation",
+                "generation_prompt": pending_actor["args"]["generation_prompt"],
+                "status": "awaiting_approval",
             }
             if pending_actor and pending_actor.get("state") == "pending"
             else None

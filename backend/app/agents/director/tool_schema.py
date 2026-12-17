@@ -246,7 +246,8 @@ ACTOR_DESIGN_TOOL = function_tool(
 
 ACTOR_CONFIRM_TOOL = function_tool(
     "confirm_actor_design",
-    "Start the exact pending Actor design proposal only after the user confirms it in a later text reply. Never substitute new parameters.",
+    'Start the exact pending Actor design proposal only after a later unqualified reply '
+    'such as "Approve", "Generate", "I confirm", or "Yes". Never substitute new parameters.',
     {"proposal_id": {"type": "string", "minLength": 1}},
     required=["proposal_id"],
 )

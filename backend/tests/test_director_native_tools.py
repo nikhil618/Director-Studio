@@ -158,8 +158,9 @@ def test_actor_design_does_not_inject_storyboarding_for_an_unplanned_script(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("approval", ["确认", "Yes", "Approve", "I approve", "Generate", "I confirm", "  I   CONFIRM!  "])
 async def test_actor_design_requires_later_text_confirmation_and_uses_saved_proposal(
-    tmp_projects_dir, monkeypatch
+    tmp_projects_dir, monkeypatch, approval
 ):
     import app.agents.director.chat as chat_module
 
@@ -245,15 +246,27 @@ async def test_actor_design_requires_later_text_confirmation_and_uses_saved_prop
     assert "requires an unqualified confirmation" in rejected_notes[0]
     assert created == []
 
-    confirmed_actions = []
-    confirmed_notes, _ = await _run_tools(
-        project_id=project.id,
-        tools=[{"name": "confirm_actor_design", "args": {"proposal_id": proposal_id}}],
-        svc=object(),
-        actions=confirmed_actions,
-        user_feedback="确认",
-        images=attached,
-    )
+    if approval == "Approve":
+        review = chat_module.ActorReview(action="approve", proposal_id=proposal_id)
+        result = await chat_module.handle_chat(
+            project_id=project.id, message=approval, svc=object(), actor_review=review,
+        )
+        confirmed_actions, confirmed_notes, attached = result.actions, [result.reply], result.images
+        with pytest.raises(ValueError, match="no longer pending"):
+            await chat_module.handle_chat(
+                project_id=project.id, message=approval, svc=object(), actor_review=review,
+            )
+        assert len(created) == 1
+    else:
+        confirmed_actions = []
+        confirmed_notes, _ = await _run_tools(
+            project_id=project.id,
+            tools=[{"name": "confirm_actor_design", "args": {"proposal_id": proposal_id}}],
+            svc=object(),
+            actions=confirmed_actions,
+            user_feedback=approval,
+            images=attached,
+        )
     assert created[0]["pipeline_id"] == "actor"
     assert created[0]["params"]["provider"] == "local"
     assert confirmed_actions == ["actor_design:job_local_actor"]
@@ -273,6 +286,16 @@ async def test_actor_design_requires_later_text_confirmation_and_uses_saved_prop
     assert len(created) == 1
     context_after = json.loads(_project_context_blob(load_project(project.id), [], focused=True))
     assert context_after["pending_actor_design"] is None
+
+
+@pytest.mark.parametrize("reply", [
+    "Generate with a different background", "I confirm, but change the hair",
+    "Don't generate", "Generate?", "I confirm nothing", "Not yet",
+])
+def test_actor_confirmation_rejects_qualified_replies(reply):
+    from app.agents.director.tool_handlers.actor import _confirms_actor_proposal
+
+    assert not _confirms_actor_proposal(reply)
 
 
 @pytest.mark.asyncio
