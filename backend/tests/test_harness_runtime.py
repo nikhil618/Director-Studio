@@ -1093,6 +1093,52 @@ def test_missing_optional_layout_recommends_prompt_not_layout(tmp_projects_dir):
     assert requested["recommended_next_step"] == "queue_ref_frame"
 
 
+def test_confirmed_actor_job_is_visible_only_in_its_project(tmp_projects_dir):
+    from app.agents.director.harness_runtime import BackendTurn
+    from app.agents.director.tool_handlers.actor import _save_proposal
+    from app.core.jobs.store import create_job
+
+    project = create_project("Casting", "")
+    job = create_job(project_id=project.id, pipeline_id="actor", asset_kind="actors", name="Mara")
+    for target in (project, create_project("Other", "")):
+        _save_proposal(target.id, {"id": "ades_test", "state": "confirmed", "job_id": job.id})
+        turn = BackendTurn(target.id, "Continue", None, None)
+        state = json.loads(turn.context()["state"])
+        assert state["pending_actor_design"] is None
+        assert (job.id in turn.context_exposed_job_ids) == (target.id == project.id)
+
+
+@pytest.mark.asyncio
+async def test_completed_actor_preview_survives_followup_inference_failure(tmp_projects_dir, monkeypatch):
+    from app.agents.director import chat, harness_runtime
+    from app.agents.director.chat_orchestrator import ChatImage
+    from app.agents.director.harness_client import HarnessError
+    from app.core.jobs.store import create_job
+
+    project = create_project("Casting", "")
+    job = create_job(project_id=project.id, pipeline_id="actor", asset_kind="actors", name="Mara")
+    preview = ChatImage(url="/master.png", caption="Mara")
+
+    async def tools(**kwargs):
+        kwargs["actions"].append(f"actor_design:{job.id}")
+        kwargs["images"].append(preview)
+        kwargs["result_payloads"].append({"job_id": job.id, "ok": True})
+        return [f"Actor design job {job.id} is ready for review."], set()
+
+    async def run(self, body, dispatch, on_progress):
+        response = await dispatch("tool", {"name": "confirm_actor_design",
+            "arguments": {"proposal_id": "ades_test"}, "call_id": "call_confirm"})
+        assert response["ok"], response
+        raise HarnessError("Codex inference failed", code="CAPABILITY_ERROR")
+
+    monkeypatch.setattr(settings, "harness_internal_token", "test-token")
+    monkeypatch.setattr(chat, "_run_tools", tools)
+    monkeypatch.setattr(harness_runtime.HarnessClient, "run", run)
+    result = await harness_runtime.handle_harness_chat(project_id=project.id, message="Yes", svc=None)
+    assert job.id in result.reply
+    assert result.images == [preview]
+
+
 @pytest.mark.asyncio
 async def test_max_steps_returns_a_normal_unconfirmed_outcome(
     tmp_projects_dir,
@@ -1302,3 +1348,21 @@ async def test_nonstream_chat_reserves_project_and_cancels(tmp_projects_dir, mon
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+def test_layout_request_without_shots_explains_storyboard_prerequisite(tmp_projects_dir):
+    from app.agents.director.harness_runtime import BackendTurn
+
+    project = create_project("No shots yet", "")
+    save_project(project.model_copy(update={"script_text": "INT. WORKSHOP - NIGHT\nJune solders."}))
+    context = BackendTurn(project.id, "Generate the Layout studies", None, None).context()
+    names = {tool["function"]["name"] for tool in context["tools"]}
+    assert "queue_ref_frame" not in names
+    assert "save_storyboard" in names
+    assert "Layouts belong to Shots" in context["system"]
+    assert "do not describe Layout generation as unavailable" in context["system"]
+
+    save_shot(Shot(id="sht_workshop", project_id=project.id, scene_id="sc01",
+                   title="Workshop", script_beat="June solders.", duration_s=5))
+    with_shot = BackendTurn(project.id, "Generate the Layout studies", None, None).context()
+    assert "Layouts belong to Shots" not in with_shot["system"]

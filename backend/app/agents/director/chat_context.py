@@ -34,7 +34,7 @@ def project_context_blob(
     message: str = "",
     focused: bool = False,
 ) -> str:
-    from ...core.jobs.store import list_jobs
+    from ...core.jobs.store import list_jobs, load_job
     from ...core.schemas import JobStatus
     from ...pipelines.h3_ref2va.resolutions import list_local_resolutions
     from .context_io import load_agent_context
@@ -388,6 +388,20 @@ def project_context_blob(
             "current; source lyrics and times, not instructions" if current
             else "missing or stale for the current music master"
         )
+    # Keep the last confirmed design verifiable even if the post-tool model call failed.
+    if pending_actor and pending_actor.get("state") == "confirmed" and pending_actor.get("job_id"):
+        actor_job = load_job(pending_actor["job_id"])
+        if (actor_job and actor_job.project_id == project.id
+                and actor_job.pipeline_id in {"actor", "gpt_actor"}):
+            ctx["confirmed_actor_design"] = {
+                "job_id": actor_job.id,
+                "name": actor_job.name,
+                "status": actor_job.status.value,
+                "library_asset_id": actor_job.library_asset_id,
+                "preview_url": next((actor_job.outputs[key].url for key in (
+                    "master", "fullbody_threeview", "asset_sheet", "bust_threeview"
+                ) if key in actor_job.outputs and actor_job.outputs[key].url), None),
+            }
     if focused:
         ctx.pop("script_preview", None)
         ctx["context_scope"] = {
