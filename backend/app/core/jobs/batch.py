@@ -20,7 +20,6 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Literal
 
 import httpx
@@ -44,7 +43,7 @@ ACTIVE_STATUSES = {JobStatus.queued, JobStatus.uploading, JobStatus.running}
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return store._now()
 
 
 # --------------------------------------------------------------------------- kinds

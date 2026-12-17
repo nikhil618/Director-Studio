@@ -131,6 +131,26 @@ async def test_restaging_the_same_target_replaces_the_earlier_draft():
     assert store.load_job(first.id) is None
 
 
+@pytest.mark.asyncio
+async def test_drafts_keep_staging_order_when_the_clock_does_not_advance(monkeypatch):
+    """A coarse wall clock (Windows, Python < 3.13) must not reorder back-to-back drafts."""
+    from datetime import datetime as real_datetime, timezone
+
+    frozen = real_datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    class _FrozenClock(real_datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen
+
+    monkeypatch.setattr(store, "datetime", _FrozenClock)
+    monkeypatch.setattr(store, "_last_now", None, raising=False)
+
+    staged = [await _stage(prompt=f"shot {n}") for n in range(8)]
+
+    assert [job.id for job in store.list_drafts(PROJECT)] == [job.id for job in staged]
+
+
 # ---------------------------------------------------------------- GPU gate
 
 
