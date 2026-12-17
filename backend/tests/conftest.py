@@ -41,6 +41,15 @@ def isolate_comfy_endpoint(monkeypatch):
     monkeypatch.setattr(settings, "qwen_image_21_comfy_base_url", "")
     monkeypatch.setattr(settings, "comfy_password", None)
     monkeypatch.setattr(settings, "comfy_transport", "auto")
+    # A developer's .env may force DS_VRAM_SHARED_GPU; tests infer it from the URLs.
+    monkeypatch.setattr(settings, "vram_shared_gpu", "auto")
+
+
+@pytest.fixture(autouse=True)
+def isolate_director_output_budget(monkeypatch):
+    """A developer's .env may raise DS_DIRECTOR_NUM_PREDICT; tests assume the code default."""
+    default = type(settings).model_fields["director_num_predict"].default
+    monkeypatch.setattr(settings, "director_num_predict", default)
 
 
 @pytest.fixture(autouse=True)
