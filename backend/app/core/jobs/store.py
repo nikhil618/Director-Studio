@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +10,24 @@ from ...config import settings
 from ..paths import find_job_dir, iter_job_dirs, job_write_dir
 from ..schemas import JobRecord, JobStatus, OutputSlot
 
+_clock_lock = threading.Lock()
+_last_now: datetime | None = None
+
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    """UTC timestamp that strictly increases within this process.
+
+    Drafts and batch runs are ordered by created_at. On Windows before
+    Python 3.13 the wall clock only advances about every 15 ms, so records
+    made back to back would tie and sort in random job-id order.
+    """
+    global _last_now
+    with _clock_lock:
+        now = datetime.now(timezone.utc)
+        if _last_now is not None and now <= _last_now:
+            now = _last_now + timedelta(microseconds=1)
+        _last_now = now
+        return now.isoformat()
 
 
 def job_dir(job_id: str, *, project_id: str | None = None) -> Path:
